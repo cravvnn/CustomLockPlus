@@ -318,7 +318,8 @@ function mockBootstrap(): AppBootstrap {
       },
       outlines: {
         enabled: true,
-        style: "clean",
+        style: "thick",
+        width: 7.0,
         enemyHex: "#FFFF00",
         enemyBrightness: 100,
         allyHex: "#00FFFF",

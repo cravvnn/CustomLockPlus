@@ -494,8 +494,9 @@ fn patch_generic_data(game_vpk: &VpkPackage, cfg: &ModConfig) -> Result<Vec<u8>,
     })
     .map_err(|e| e.to_string())?;
 
-    let outline_alpha = if cfg.outlines.style == "thick" { 255.0 } else { 210.0 };
-    let thick_boost: u8 = if cfg.outlines.style == "thick" { 115 } else { 100 };
+    let is_thick = cfg.outlines.effective_width() > 4.0;
+    let outline_alpha = if is_thick { 255.0 } else { 220.0 };
+    let thick_boost: u8 = if is_thick { 115 } else { 100 };
 
     for (key, r) in targets {
         match key.as_str() {

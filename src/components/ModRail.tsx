@@ -18,6 +18,7 @@ import {
 import {
   AppBootstrap,
   ConflictEntry,
+  getOutlineWidth,
   MOD_CATALOG,
   ModConfig,
   ModId,
@@ -105,9 +106,16 @@ function getRowPreview(
     case "outlines": {
       const e = applyBrightness(cfg.outlines.enemyHex, cfg.outlines.enemyBrightness);
       const a = applyBrightness(cfg.outlines.allyHex, cfg.outlines.allyBrightness);
+      const w = getOutlineWidth(cfg.outlines);
+      const label =
+        cfg.outlines.style === "extra_thick"
+          ? "Extra thick"
+          : cfg.outlines.style === "thick"
+            ? "Thick"
+            : "Clean";
       return {
         swatches: [e, a],
-        text: cfg.outlines.style === "thick" ? "Thick" : "Clean",
+        text: `${label} · ${w.toFixed(1)}px`,
       };
     }
     case "mapTextures":

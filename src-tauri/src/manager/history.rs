@@ -7,7 +7,9 @@ use chrono::Local;
 use serde::{Deserialize, Serialize};
 
 use crate::manager::conflicts::{find_managed_vpk, restore_disabled_vpk};
+use crate::manager::gameinfo::sync_outline_convars;
 use crate::manager::steam::addons_dir;
+use crate::mods::config::OutlinesSetting;
 
 const MAX_HISTORY: usize = 12;
 
@@ -31,8 +33,11 @@ pub fn history_dir() -> PathBuf {
 }
 
 pub fn list_history() -> Vec<HistoryEntry> {
-    let dir = history_dir();
-    let Ok(entries) = fs::read_dir(&dir) else {
+    list_history_in(&history_dir())
+}
+
+fn list_history_in(dir: &Path) -> Vec<HistoryEntry> {
+    let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut items: Vec<HistoryEntry> = entries
@@ -89,12 +94,28 @@ pub fn record_snapshot(
     Ok(entry)
 }
 
-/// Restore a previous snapshot (replaces current managed VPK and brings back any moved conflicting VPKs).
+/// Restore a previous snapshot, rewinding the timeline by removing the restored snapshot and
+/// all newer snapshots above it.
 pub fn restore_snapshot(deadlock_root: &Path, snapshot_id: &str) -> Result<HistoryEntry, String> {
-    let snap_dir = history_dir().join(snapshot_id);
+    restore_snapshot_in(&history_dir(), deadlock_root, snapshot_id)
+}
+
+fn restore_snapshot_in(
+    hist_dir: &Path,
+    deadlock_root: &Path,
+    snapshot_id: &str,
+) -> Result<HistoryEntry, String> {
+    let snap_dir = hist_dir.join(snapshot_id);
     let meta_raw = fs::read_to_string(snap_dir.join("meta.json"))
         .map_err(|_| format!("Snapshot {snapshot_id} not found"))?;
     let entry: HistoryEntry = serde_json::from_str(&meta_raw).map_err(|e| e.to_string())?;
+
+    // Collect this snapshot and every newer snapshot above it so we unwind cleanly
+    let all = list_history_in(hist_dir);
+    let to_unwind: Vec<HistoryEntry> = all
+        .into_iter()
+        .filter(|h| h.id.as_str() >= snapshot_id)
+        .collect();
 
     // Remove current managed VPK if any
     if let Some((cur, _)) = find_managed_vpk(deadlock_root) {
@@ -113,11 +134,33 @@ pub fn restore_snapshot(deadlock_root: &Path, snapshot_id: &str) -> Result<Histo
             .map_err(|e| format!("Failed to restore backup VPK: {e}"))?;
     }
 
-    // Bring back any conflicting VPKs moved during that operation
-    for moved_name in &entry.disabled_vpks_moved {
-        if moved_name.ends_with("_dir.vpk") {
-            let _ = restore_disabled_vpk(deadlock_root, moved_name);
+    // Bring back any conflicting VPKs moved during this snapshot or any newer unwound snapshot
+    for step in &to_unwind {
+        for moved_name in &step.disabled_vpks_moved {
+            if moved_name.ends_with("_dir.vpk") {
+                let _ = restore_disabled_vpk(deadlock_root, moved_name);
+            }
         }
+    }
+
+    // Keep gameinfo.gi outline ConVars in sync with whatever VPK state was just restored
+    let restored_outlines = find_managed_vpk(deadlock_root)
+        .and_then(|(_, cfg)| cfg)
+        .map(|c| c.outlines)
+        .unwrap_or(OutlinesSetting {
+            enabled: false,
+            style: "clean".into(),
+            width: None,
+            enemy_hex: "#FFFF00".into(),
+            enemy_brightness: 100,
+            ally_hex: "#00FFFF".into(),
+            ally_brightness: 100,
+        });
+    let _ = sync_outline_convars(deadlock_root, &restored_outlines);
+
+    // Prune the restored entry and all newer entries above it from history
+    for step in &to_unwind {
+        let _ = fs::remove_dir_all(hist_dir.join(&step.id));
     }
 
     Ok(entry)
@@ -129,5 +172,51 @@ fn prune_history() {
         for old in items.drain(MAX_HISTORY..) {
             let _ = fs::remove_dir_all(history_dir().join(old.id));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_restore_prunes_newer_snapshots() {
+        let tmp = std::env::temp_dir().join("customlock_plus_hist_test");
+        let hist = tmp.join("history");
+        let game = tmp.join("deadlock");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(hist.join("20261220_100000_000")).unwrap();
+        fs::create_dir_all(hist.join("20261220_110000_000")).unwrap();
+        fs::create_dir_all(hist.join("20261220_120000_000")).unwrap();
+        fs::create_dir_all(game.join("game").join("citadel").join("addons")).unwrap();
+
+        for (id, sum) in [
+            ("20261220_100000_000", "oldest"),
+            ("20261220_110000_000", "middle"),
+            ("20261220_120000_000", "newest"),
+        ] {
+            let e = HistoryEntry {
+                id: id.into(),
+                timestamp: "Dec 20".into(),
+                action: "Apply".into(),
+                summary: sum.into(),
+                had_vpk: false,
+                vpk_name: None,
+                disabled_vpks_moved: Vec::new(),
+            };
+            fs::write(
+                hist.join(id).join("meta.json"),
+                serde_json::to_string(&e).unwrap(),
+            )
+            .unwrap();
+        }
+
+        // Restoring the middle snapshot removes middle + newest, leaving only oldest
+        restore_snapshot_in(&hist, &game, "20261220_110000_000").unwrap();
+        let remaining = list_history_in(&hist);
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, "20261220_100000_000");
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

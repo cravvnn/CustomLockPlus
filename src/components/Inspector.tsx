@@ -3,6 +3,7 @@ import { Download, FolderOpen, Play, RotateCcw } from "lucide-react";
 import {
   AppBootstrap,
   CategorySoundSetting,
+  getOutlineWidth,
   MOD_CATALOG,
   ModConfig,
   ModId,
@@ -374,7 +375,7 @@ export const Inspector: React.FC<InspectorProps> = ({
             <div>
               <div className="control-label">Outline weight</div>
               <div className="control-hint">
-                Shows when hitting enemies and on teammates behind walls.
+                Shows on enemies and teammates; uses exterior non-fading thickness.
               </div>
             </div>
             <div className="segmented" role="group" aria-label="Outline style">
@@ -384,7 +385,7 @@ export const Inspector: React.FC<InspectorProps> = ({
                 onClick={() =>
                   onUpdate((p) => ({
                     ...p,
-                    outlines: { ...p.outlines, style: "clean" },
+                    outlines: { ...p.outlines, style: "clean", width: 2.5 },
                   }))
                 }
               >
@@ -396,13 +397,48 @@ export const Inspector: React.FC<InspectorProps> = ({
                 onClick={() =>
                   onUpdate((p) => ({
                     ...p,
-                    outlines: { ...p.outlines, style: "thick" },
+                    outlines: { ...p.outlines, style: "thick", width: 7.0 },
                   }))
                 }
               >
                 Thick
               </button>
+              <button
+                type="button"
+                aria-pressed={config.outlines.style === "extra_thick"}
+                onClick={() =>
+                  onUpdate((p) => ({
+                    ...p,
+                    outlines: { ...p.outlines, style: "extra_thick", width: 11.0 },
+                  }))
+                }
+              >
+                Extra thick
+              </button>
             </div>
+          </div>
+
+          <div className="slider-row">
+            <label className="slider-label" htmlFor="outline-width-slider">
+              Thickness
+            </label>
+            <input
+              id="outline-width-slider"
+              type="range"
+              min={2}
+              max={14}
+              step={0.5}
+              value={getOutlineWidth(config.outlines)}
+              onChange={(e) => {
+                const w = Number(e.target.value);
+                const nextStyle = w <= 4 ? "clean" : w <= 9 ? "thick" : "extra_thick";
+                onUpdate((p) => ({
+                  ...p,
+                  outlines: { ...p.outlines, style: nextStyle, width: w },
+                }));
+              }}
+            />
+            <span className="slider-val">{getOutlineWidth(config.outlines).toFixed(1)}px</span>
           </div>
 
           <div className="control-row">

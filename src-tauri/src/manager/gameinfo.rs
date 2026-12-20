@@ -1,5 +1,5 @@
 //! Safe, idempotent `gameinfo.gi` manager ensuring `Game citadel/addons` is mounted above
-//! `Game citadel` (and other addon paths), plus reversible `ConVars` for Clean/Thick outlines.
+//! `Game citadel` (and other addon paths), plus reversible `ConVars` for hero outline thickness.
 
 use std::fs;
 use std::path::Path;
@@ -84,12 +84,15 @@ pub fn ensure_addons_mounted(deadlock_root: &Path) -> Result<bool, String> {
 }
 
 /// Sync CustomLock+'s managed outline ConVars block inside `gameinfo.gi`'s `ConVars { ... }`.
-/// Passes `Some("clean" | "thick")` to enable, or `None` to remove our managed block cleanly.
-pub fn sync_outline_convars_by_style(
+/// Passes `Some(width_px)` (`1.5..=14.0`) to enable, or `None` to remove our managed block cleanly.
+pub fn sync_outline_convars_by_width(
     deadlock_root: &Path,
-    style: Option<&str>,
+    width_px: Option<f32>,
 ) -> Result<bool, String> {
     let gi_path = citadel_dir(deadlock_root).join("gameinfo.gi");
+    if !gi_path.exists() {
+        return Ok(false);
+    }
     let text = fs::read_to_string(&gi_path)
         .map_err(|e| format!("Failed to read gameinfo.gi: {e}"))?;
     let line_ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -112,7 +115,17 @@ pub fn sync_outline_convars_by_style(
         lines.push(line.to_string());
     }
 
-    if let Some(style_str) = style {
+    if let Some(raw_w) = width_px {
+        let w = raw_w.clamp(1.5, 14.0);
+        // Push thick outlines fully exterior (1.0) with low fade_pow so the full pixel width stays solid.
+        let (offset, fade_pow) = if w <= 3.5 {
+            ("0.35", "0.75")
+        } else if w <= 8.5 {
+            ("1.0", "0.25")
+        } else {
+            ("1.0", "0.15")
+        };
+
         // Locate closing `}` of the top-level `ConVars { ... }` block
         let mut in_convars = false;
         let mut depth: i32 = 0;
@@ -125,7 +138,6 @@ pub fn sync_outline_convars_by_style(
                 }
                 continue;
             }
-            // Strip inline comments before counting braces
             let code = trimmed.split("//").next().unwrap_or("");
             for ch in code.chars() {
                 if ch == '{' {
@@ -144,19 +156,21 @@ pub fn sync_outline_convars_by_style(
         }
 
         if let Some(idx) = closing_idx {
-            let width = if style_str == "thick" { "4.5" } else { "2.0" };
             let block = vec![
                 format!("\t\t{OUTLINE_START_MARKER}"),
                 "\t\t\"r_citadel_npr_outlines\" \"1\"".to_string(),
                 "\t\t\"citadel_player_outline_enemies\" \"1\"".to_string(),
                 "\t\t\"citadel_player_outline_allies\" \"1\"".to_string(),
-                format!("\t\t\"r_citadel_selection_outline2_width\" \"{width}\""),
-                "\t\t\"r_citadel_selection_outline2_offset\" \"0.5\"".to_string(),
+                "\t\t\"citadel_player_outline_fade_range_max\" \"5000\"".to_string(),
+                "\t\t\"citadel_player_outline_fade_at_min\" \"1\"".to_string(),
+                format!("\t\t\"r_citadel_selection_outline2_width\" \"{w:.1}\""),
+                format!("\t\t\"r_citadel_selection_outline2_offset\" \"{offset}\""),
+                format!("\t\t\"r_citadel_selection_outline2_fade_pow\" \"{fade_pow}\""),
                 "\t\t\"r_citadel_selection_outline2_alpha\" \"255\"".to_string(),
                 format!("\t\t{OUTLINE_END_MARKER}"),
             ];
-            for (offset, entry) in block.into_iter().enumerate() {
-                lines.insert(idx + offset, entry);
+            for (offset_i, entry) in block.into_iter().enumerate() {
+                lines.insert(idx + offset_i, entry);
             }
         }
     }
@@ -179,9 +193,9 @@ pub fn sync_outline_convars(
     outlines: &OutlinesSetting,
 ) -> Result<bool, String> {
     if outlines.enabled {
-        sync_outline_convars_by_style(deadlock_root, Some(&outlines.style))
+        sync_outline_convars_by_width(deadlock_root, Some(outlines.effective_width()))
     } else {
-        sync_outline_convars_by_style(deadlock_root, None)
+        sync_outline_convars_by_width(deadlock_root, None)
     }
 }
 
@@ -220,16 +234,18 @@ mod tests {
         let other_pos = after_mount.find("citadel/addons_other").unwrap();
         assert!(addons_pos < other_pos, "citadel/addons must mount before other addon dirs");
 
-        assert!(sync_outline_convars_by_style(&tmp, Some("thick")).unwrap());
-        let after_thick = fs::read_to_string(&gi).unwrap();
-        assert!(after_thick.contains("\"r_citadel_selection_outline2_width\" \"4.5\""));
+        assert!(sync_outline_convars_by_width(&tmp, Some(11.0)).unwrap());
+        let after_heavy = fs::read_to_string(&gi).unwrap();
+        assert!(after_heavy.contains("\"r_citadel_selection_outline2_width\" \"11.0\""));
+        assert!(after_heavy.contains("\"r_citadel_selection_outline2_offset\" \"1.0\""));
+        assert!(after_heavy.contains("\"r_citadel_selection_outline2_fade_pow\" \"0.15\""));
 
-        assert!(sync_outline_convars_by_style(&tmp, Some("clean")).unwrap());
+        assert!(sync_outline_convars_by_width(&tmp, Some(2.5)).unwrap());
         let after_clean = fs::read_to_string(&gi).unwrap();
-        assert!(after_clean.contains("\"r_citadel_selection_outline2_width\" \"2.0\""));
-        assert!(!after_clean.contains("\"4.5\""));
+        assert!(after_clean.contains("\"r_citadel_selection_outline2_width\" \"2.5\""));
+        assert!(!after_clean.contains("\"11.0\""));
 
-        assert!(sync_outline_convars_by_style(&tmp, None).unwrap());
+        assert!(sync_outline_convars_by_width(&tmp, None).unwrap());
         let after_clear = fs::read_to_string(&gi).unwrap();
         assert_eq!(after_clear, after_mount);
 

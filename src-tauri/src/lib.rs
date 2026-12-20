@@ -24,7 +24,7 @@ use crate::manager::conflicts::{
     prioritize_managed_vpk, restore_disabled_vpk, scan_conflicts, ConflictEntry, DisabledModInfo,
 };
 use crate::manager::gameinfo::{
-    ensure_addons_mounted, is_addons_mounted, sync_outline_convars, sync_outline_convars_by_style,
+    ensure_addons_mounted, is_addons_mounted, sync_outline_convars, sync_outline_convars_by_width,
 };
 use crate::manager::history::{list_history, record_snapshot, restore_snapshot, HistoryEntry};
 use crate::manager::process::{
@@ -361,7 +361,7 @@ fn apply_mods(
                 files_written: 0,
                 staged_path: String::new(),
                 summary: "Remove CustomLock+ mods".into(),
-                outlines_style: None,
+                outlines_width: None,
             }
         } else {
             let staged_path = staged_vpk_path(root);
@@ -372,8 +372,8 @@ fn apply_mods(
                 files_written: built.files.len(),
                 staged_path: staged_path.to_string_lossy().into_owned(),
                 summary: summary_text,
-                outlines_style: if config.outlines.enabled {
-                    Some(config.outlines.style.clone())
+                outlines_width: if config.outlines.enabled {
+                    Some(config.outlines.effective_width())
                 } else {
                     None
                 },
@@ -410,7 +410,7 @@ fn apply_mods(
         if let Some((existing, _)) = find_managed_vpk(root) {
             let _ = fs::remove_file(existing);
         }
-        let _ = sync_outline_convars_by_style(root, None);
+        let _ = sync_outline_convars_by_width(root, None);
         return Ok(ApplyResult {
             vpk_name: None,
             files_written: 0,
@@ -471,7 +471,7 @@ fn remove_all_mods(app: tauri::AppHandle, deadlock_dir: String) -> Result<ApplyR
             files_written: 0,
             staged_path: String::new(),
             summary: "Removed all CustomLock+ mods".into(),
-            outlines_style: None,
+            outlines_width: None,
         };
         write_staged_meta(root, &op)?;
         ensure_exit_watcher(&app, Some(root), pid);
@@ -498,7 +498,7 @@ fn remove_all_mods(app: tauri::AppHandle, deadlock_dir: String) -> Result<ApplyR
     if let Some((existing, _)) = find_managed_vpk(root) {
         fs::remove_file(&existing).map_err(|e| format!("Failed to remove VPK: {e}"))?;
     }
-    let _ = sync_outline_convars_by_style(root, None);
+    let _ = sync_outline_convars_by_width(root, None);
     Ok(ApplyResult {
         vpk_name: None,
         files_written: 0,

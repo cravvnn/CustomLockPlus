@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { getSoundWaveform } from "../api";
-import { ModConfig, ModId, PreviewAssets, SoundWaveform } from "../state/types";
+import { getOutlineWidth, ModConfig, ModId, PreviewAssets, SoundWaveform } from "../state/types";
 import { applyBrightness } from "./ColorWheel";
 
 interface LiveStageProps {
@@ -119,7 +119,7 @@ const HeroOutlineCanvas: React.FC<{
     img.onload = () => {
       if (cancelled || !canvasRef.current) return;
       const canvas = canvasRef.current;
-      const pad = 16;
+      const pad = Math.ceil(thickness) + 10;
       const w = (img.naturalWidth || 260) + pad * 2;
       const h = (img.naturalHeight || 280) + pad * 2;
       canvas.width = w;
@@ -153,7 +153,7 @@ const HeroOutlineCanvas: React.FC<{
       ctx.clearRect(0, 0, w, h);
 
       // Draw crisp solid outline ring around the real 3D hero cutout
-      const steps = 16;
+      const steps = thickness > 7 ? 24 : 16;
       for (let i = 0; i < steps; i++) {
         const angle = (i / steps) * Math.PI * 2;
         const ox = Math.cos(angle) * thickness;
@@ -432,8 +432,8 @@ export const LiveStage: React.FC<LiveStageProps> = ({
           config.outlines.allyBrightness
         )
       : "#D7C9AF";
-    const thickness =
-      config.outlines.enabled && config.outlines.style === "thick" ? 6 : 2.5;
+    const widthPx = getOutlineWidth(config.outlines);
+    const thickness = config.outlines.enabled ? widthPx : 2.5;
 
     return (
       <div className="live-stage stage-photo-split" aria-label="Hero outline preview">
@@ -482,9 +482,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
           <span className="stage-caption mono">
             Enemy · {enemyHex} ·{" "}
             {config.outlines.enabled
-              ? config.outlines.style === "thick"
-                ? "Thick"
-                : "Clean"
+              ? `${widthPx.toFixed(1)}px`
               : "Stock"}
           </span>
         </div>

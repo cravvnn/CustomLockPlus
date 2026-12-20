@@ -38,11 +38,21 @@ export interface SoulOrbsSetting {
 
 export interface OutlinesSetting {
   enabled: boolean;
-  style: "clean" | "thick";
+  style: "clean" | "thick" | "extra_thick";
+  width?: number;
   enemyHex: string;
   enemyBrightness: number;
   allyHex: string;
   allyBrightness: number;
+}
+
+export function getOutlineWidth(outlines: OutlinesSetting): number {
+  if (typeof outlines.width === "number" && Number.isFinite(outlines.width)) {
+    return Math.max(1.5, Math.min(14, outlines.width));
+  }
+  if (outlines.style === "extra_thick") return 11;
+  if (outlines.style === "thick") return 7;
+  return 2.5;
 }
 
 export interface HitSoundsSetting {
@@ -223,6 +233,7 @@ export const DEFAULT_CONFIG: ModConfig = {
   outlines: {
     enabled: false,
     style: "clean",
+    width: 2.5,
     enemyHex: "#FFFF00",
     enemyBrightness: 100,
     allyHex: "#00FFFF",
@@ -257,7 +268,7 @@ export interface ModMeta {
 export const MOD_CATALOG: ModMeta[] = [
   { id: "heroColor", label: "Hero color", group: "visuals", summary: "Recolor every playable hero with an original or matte finish." },
   { id: "soulOrbs", label: "Soul orbs", group: "visuals", summary: "Pick one color for all orbs or separate colors for each team." },
-  { id: "outlines", label: "Outlines", group: "visuals", summary: "Set separate outline colors for enemies and allies in clean or thick style." },
+  { id: "outlines", label: "Outlines", group: "visuals", summary: "Set enemy and ally outline colors and thickness from clean to extra thick." },
   { id: "mapTextures", label: "Map textures", group: "visuals", summary: "Flatten Midtown surfaces into clean, Quake-style architecture tones." },
   { id: "galaxySky", label: "Galaxy sky", group: "visuals", summary: "Replace dusk and winter skies with a starry nebula backdrop." },
   { id: "enemyHealthBar", label: "Enemy health bar", group: "hud", summary: "Choose the overhead health bar color for enemy heroes and units." },

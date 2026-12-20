@@ -107,7 +107,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
       </div>
       <div className="modal-body">
         <div className="control-hint">
-          CustomLock+ keeps your last 12 states so you can undo any change in one click.
+          CustomLock+ keeps up to 12 snapshots. Restoring rewinds to that state and removes newer entries above it.
         </div>
         {history.length === 0 ? (
           <div className="control-hint">No snapshots recorded yet.</div>
