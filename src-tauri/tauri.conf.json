@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "CustomLock+",
+  "version": "1.0.0",
+  "identifier": "com.customlockplus.studio",
+  "build": {
+    "beforeDevCommand": "bun run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "bun run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "CustomLock+",
+        "width": 1220,
+        "height": 800,
+        "minWidth": 980,
+        "minHeight": 660,
+        "resizable": true,
+        "backgroundColor": "#121110"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "CustomLock+",
+    "copyright": "Copyright (c) 2026 CustomLock+ Contributors",
+    "shortDescription": "Open-source VPK mod studio for Valve's Deadlock",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}
