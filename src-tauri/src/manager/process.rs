@@ -8,7 +8,7 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 
 use crate::manager::conflicts::{choose_target_vpk_path, find_managed_vpk};
-use crate::manager::gameinfo::{ensure_addons_mounted, sync_outline_convars_by_width};
+use crate::manager::gameinfo::{ensure_addons_mounted, strip_legacy_outline_convars};
 use crate::manager::history::record_snapshot;
 use crate::manager::steam::addons_dir;
 
@@ -22,8 +22,6 @@ pub struct StagedOperation {
     pub files_written: usize,
     pub staged_path: String,
     pub summary: String,
-    #[serde(default)]
-    pub outlines_width: Option<f32>,
 }
 
 pub fn staged_meta_path(deadlock_root: &Path) -> PathBuf {
@@ -60,11 +58,11 @@ pub fn commit_staged_if_ready(deadlock_root: &Path) -> Result<Option<StagedOpera
         if let Some((existing, _)) = find_managed_vpk(deadlock_root) {
             let _ = fs::remove_file(existing);
         }
-        let _ = sync_outline_convars_by_width(deadlock_root, None);
+        let _ = strip_legacy_outline_convars(deadlock_root);
     } else {
         let _ = record_snapshot(deadlock_root, "Apply (staged)", &op.summary, Vec::new());
         let _ = ensure_addons_mounted(deadlock_root)?;
-        let _ = sync_outline_convars_by_width(deadlock_root, op.outlines_width);
+        let _ = strip_legacy_outline_convars(deadlock_root);
         let staged_vpk = PathBuf::from(&op.staged_path);
         if staged_vpk.exists() {
             let target = choose_target_vpk_path(deadlock_root);

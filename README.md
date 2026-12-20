@@ -29,7 +29,7 @@ Grab the latest Windows build from the [Releases](https://github.com/cravvnn/Cus
 ### Visuals
 - **Hero color**: Recolor every playable hero to any RGB color and brightness, in **Original** (keeps metal shading and specular contrast) or **Matte** (flat, uniform visibility) finish.
 - **Soul orbs**: Choose one color for all orbs or separate colors for Ally (secure) and Enemy (deny) orbs.
-- **Outlines**: Separate Enemy and Ally outline colors with **Clean**, **Thick**, **Extra thick** presets and a custom thickness slider (`2`–`14 px`), synced cleanly through `scripts/generic_data.vdata_c` and reversible exterior `gameinfo.gi` outline ConVars.
+- **Outlines**: Separate full-opacity Enemy and Ally outline colors via `scripts/generic_data.vdata_c` (100% VPK-safe without `gameinfo.gi` ConVar overrides).
 - **Map textures**: Flattens Midtown's world, architecture, and prop textures (color, normal, roughness, metalness, AO, and displacement) into lightweight 4x4 reflectivity-matched surfaces for cleaner visibility and lower VRAM use.
 - **Galaxy sky**: Procedural 6-face seamless starfield and nebula cubemap replacing Midtown dusk, winter, and seasonal skyboxes.
 
@@ -51,7 +51,7 @@ Grab the latest Windows build from the [Releases](https://github.com/cravvnn/Cus
 
 ## VPK Safety
 
-CustomLock+ only generates standard Source 2 `.vpk` archives under `game/citadel/addons/` and manages the `Game citadel/addons` search path (plus reversible outline ConVars when Outlines are enabled) in `game/citadel/gameinfo.gi`. It never hooks the game process, never touches memory, and works on standard Steam launches without `-dev` or `-insecure`.
+CustomLock+ only generates standard Source 2 `.vpk` archives under `game/citadel/addons/` and ensures `Game citadel/addons` is listed under `SearchPaths` in `game/citadel/gameinfo.gi`. It never injects `ConVars` into `gameinfo.gi`, never hooks the game process, never touches memory, and works on standard Steam launches without `-dev` or `-insecure`.
 
 ## How It Works
 

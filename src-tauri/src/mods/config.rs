@@ -36,29 +36,10 @@ pub struct SoulOrbsSetting {
 #[serde(rename_all = "camelCase")]
 pub struct OutlinesSetting {
     pub enabled: bool,
-    /// `"clean"`, `"thick"`, or `"extra_thick"`
-    pub style: String,
-    /// Explicit screen-pixel width (`1.5..=14.0`). Falls back to preset defaults if omitted.
-    #[serde(default)]
-    pub width: Option<f32>,
     pub enemy_hex: String,
     pub enemy_brightness: u8,
     pub ally_hex: String,
     pub ally_brightness: u8,
-}
-
-impl OutlinesSetting {
-    pub fn effective_width(&self) -> f32 {
-        let base = match self.width {
-            Some(w) if w.is_finite() => w,
-            _ => match self.style.as_str() {
-                "extra_thick" => 11.0,
-                "thick" => 7.0,
-                _ => 2.5,
-            },
-        };
-        base.clamp(1.5, 14.0)
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -136,8 +117,6 @@ impl Default for ModConfig {
             },
             outlines: OutlinesSetting {
                 enabled: false,
-                style: "clean".into(),
-                width: Some(2.5),
                 enemy_hex: "#FFFF00".into(),
                 enemy_brightness: 100,
                 ally_hex: "#00FFFF".into(),

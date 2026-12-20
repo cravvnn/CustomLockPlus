@@ -24,7 +24,7 @@ use crate::manager::conflicts::{
     prioritize_managed_vpk, restore_disabled_vpk, scan_conflicts, ConflictEntry, DisabledModInfo,
 };
 use crate::manager::gameinfo::{
-    ensure_addons_mounted, is_addons_mounted, sync_outline_convars, sync_outline_convars_by_width,
+    ensure_addons_mounted, is_addons_mounted, strip_legacy_outline_convars,
 };
 use crate::manager::history::{list_history, record_snapshot, restore_snapshot, HistoryEntry};
 use crate::manager::process::{
@@ -361,7 +361,6 @@ fn apply_mods(
                 files_written: 0,
                 staged_path: String::new(),
                 summary: "Remove CustomLock+ mods".into(),
-                outlines_width: None,
             }
         } else {
             let staged_path = staged_vpk_path(root);
@@ -372,11 +371,6 @@ fn apply_mods(
                 files_written: built.files.len(),
                 staged_path: staged_path.to_string_lossy().into_owned(),
                 summary: summary_text,
-                outlines_width: if config.outlines.enabled {
-                    Some(config.outlines.effective_width())
-                } else {
-                    None
-                },
             }
         };
         write_staged_meta(root, &op)?;
@@ -410,7 +404,7 @@ fn apply_mods(
         if let Some((existing, _)) = find_managed_vpk(root) {
             let _ = fs::remove_file(existing);
         }
-        let _ = sync_outline_convars_by_width(root, None);
+        let _ = strip_legacy_outline_convars(root);
         return Ok(ApplyResult {
             vpk_name: None,
             files_written: 0,
@@ -424,7 +418,7 @@ fn apply_mods(
     }
 
     let mut gameinfo_updated = ensure_addons_mounted(root)?;
-    if sync_outline_convars(root, &config.outlines)? {
+    if strip_legacy_outline_convars(root)? {
         gameinfo_updated = true;
     }
     let target = choose_target_vpk_path(root);
@@ -471,7 +465,6 @@ fn remove_all_mods(app: tauri::AppHandle, deadlock_dir: String) -> Result<ApplyR
             files_written: 0,
             staged_path: String::new(),
             summary: "Removed all CustomLock+ mods".into(),
-            outlines_width: None,
         };
         write_staged_meta(root, &op)?;
         ensure_exit_watcher(&app, Some(root), pid);
@@ -498,7 +491,7 @@ fn remove_all_mods(app: tauri::AppHandle, deadlock_dir: String) -> Result<ApplyR
     if let Some((existing, _)) = find_managed_vpk(root) {
         fs::remove_file(&existing).map_err(|e| format!("Failed to remove VPK: {e}"))?;
     }
-    let _ = sync_outline_convars_by_width(root, None);
+    let _ = strip_legacy_outline_convars(root);
     Ok(ApplyResult {
         vpk_name: None,
         files_written: 0,
@@ -681,7 +674,6 @@ mod tests {
         cfg.soul_orbs.enabled = true;
         cfg.soul_orbs.mode = "per_team".into();
         cfg.outlines.enabled = true;
-        cfg.outlines.style = "thick".into();
         cfg.map_textures.enabled = true;
         cfg.galaxy_sky.enabled = true;
         cfg.vindicta_scope.enabled = true;

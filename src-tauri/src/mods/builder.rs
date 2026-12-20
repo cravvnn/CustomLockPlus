@@ -494,23 +494,21 @@ fn patch_generic_data(game_vpk: &VpkPackage, cfg: &ModConfig) -> Result<Vec<u8>,
     })
     .map_err(|e| e.to_string())?;
 
-    let is_thick = cfg.outlines.effective_width() > 4.0;
-    let outline_alpha = if is_thick { 255.0 } else { 220.0 };
-    let thick_boost: u8 = if is_thick { 115 } else { 100 };
-
     for (key, r) in targets {
         match key.as_str() {
             "m_OutlineColorEnemy" | "m_OutlineColorEnemyHero" if cfg.outlines.enabled => {
-                let eff_bright = ((cfg.outlines.enemy_brightness as u16 * thick_boost as u16) / 100)
-                    .min(150) as u8;
-                let (cr, cg, cb) = parse_hex_with_brightness(&cfg.outlines.enemy_hex, eff_bright);
-                doc.set_packed_array_f64(&r, &[cr as f64, cg as f64, cb as f64, outline_alpha]);
+                let (cr, cg, cb) = parse_hex_with_brightness(
+                    &cfg.outlines.enemy_hex,
+                    cfg.outlines.enemy_brightness,
+                );
+                doc.set_packed_array_f64(&r, &[cr as f64, cg as f64, cb as f64, 255.0]);
             }
             "m_OutlineColorFriend" if cfg.outlines.enabled => {
-                let eff_bright = ((cfg.outlines.ally_brightness as u16 * thick_boost as u16) / 100)
-                    .min(150) as u8;
-                let (cr, cg, cb) = parse_hex_with_brightness(&cfg.outlines.ally_hex, eff_bright);
-                doc.set_packed_array_f64(&r, &[cr as f64, cg as f64, cb as f64, outline_alpha]);
+                let (cr, cg, cb) = parse_hex_with_brightness(
+                    &cfg.outlines.ally_hex,
+                    cfg.outlines.ally_brightness,
+                );
+                doc.set_packed_array_f64(&r, &[cr as f64, cg as f64, cb as f64, 255.0]);
             }
             "m_ColorEnemy" if cfg.enemy_health_bar.enabled => {
                 let (cr, cg, cb) = parse_hex_with_brightness(

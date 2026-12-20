@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { getSoundWaveform } from "../api";
-import { getOutlineWidth, ModConfig, ModId, PreviewAssets, SoundWaveform } from "../state/types";
+import { ModConfig, ModId, PreviewAssets, SoundWaveform } from "../state/types";
 import { applyBrightness } from "./ColorWheel";
 
 interface LiveStageProps {
@@ -432,8 +432,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
           config.outlines.allyBrightness
         )
       : "#D7C9AF";
-    const widthPx = getOutlineWidth(config.outlines);
-    const thickness = config.outlines.enabled ? widthPx : 2.5;
+    const thickness = 3;
 
     return (
       <div className="live-stage stage-photo-split" aria-label="Hero outline preview">
@@ -480,10 +479,8 @@ export const LiveStage: React.FC<LiveStageProps> = ({
             </div>
           )}
           <span className="stage-caption mono">
-            Enemy · {enemyHex} ·{" "}
-            {config.outlines.enabled
-              ? `${widthPx.toFixed(1)}px`
-              : "Stock"}
+            Enemy · {enemyHex}
+            {config.outlines.enabled ? "" : " · Stock"}
           </span>
         </div>
       </div>

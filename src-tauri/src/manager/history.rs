@@ -7,9 +7,8 @@ use chrono::Local;
 use serde::{Deserialize, Serialize};
 
 use crate::manager::conflicts::{find_managed_vpk, restore_disabled_vpk};
-use crate::manager::gameinfo::sync_outline_convars;
+use crate::manager::gameinfo::strip_legacy_outline_convars;
 use crate::manager::steam::addons_dir;
-use crate::mods::config::OutlinesSetting;
 
 const MAX_HISTORY: usize = 12;
 
@@ -143,20 +142,8 @@ fn restore_snapshot_in(
         }
     }
 
-    // Keep gameinfo.gi outline ConVars in sync with whatever VPK state was just restored
-    let restored_outlines = find_managed_vpk(deadlock_root)
-        .and_then(|(_, cfg)| cfg)
-        .map(|c| c.outlines)
-        .unwrap_or(OutlinesSetting {
-            enabled: false,
-            style: "clean".into(),
-            width: None,
-            enemy_hex: "#FFFF00".into(),
-            enemy_brightness: 100,
-            ally_hex: "#00FFFF".into(),
-            ally_brightness: 100,
-        });
-    let _ = sync_outline_convars(deadlock_root, &restored_outlines);
+    // Remove any legacy gameinfo.gi outline ConVars block left by older builds
+    let _ = strip_legacy_outline_convars(deadlock_root);
 
     // Prune the restored entry and all newer entries above it from history
     for step in &to_unwind {
