@@ -369,7 +369,7 @@ function mockBootstrap(): AppBootstrap {
       { id: "arcane", name: "Arcane Chime", description: "Bright ascending fifth shimmer" },
       { id: "octave", name: "Octave Lift", description: "Clean bell octave rise" },
       { id: "crystal_bloom", name: "Crystal Bloom", description: "Sparkling harmonic triad" },
-      { id: "pixel_up", name: "Pixel Up", description: "Classic 4-note retro level up" },
+      { id: "pixel_up", name: "Pixel Chime", description: "Classic 4-note retro arpeggio" },
     ],
     wallJumpPresets: [
       { id: "bubblegum", name: "Bubble Pop", description: "Elastic hollow pop" },

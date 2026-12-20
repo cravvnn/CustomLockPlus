@@ -59,7 +59,7 @@ pub fn category_presets(category: &str) -> Vec<SoundPresetInfo> {
             ("arcane", "Arcane Chime", "Bright ascending fifth shimmer"),
             ("octave", "Octave Lift", "Clean bell octave rise"),
             ("crystal_bloom", "Crystal Bloom", "Sparkling harmonic triad"),
-            ("pixel_up", "Pixel Up", "Classic 4-note retro level up"),
+            ("pixel_up", "Pixel Chime", "Classic 4-note retro arpeggio"),
             ("vault", "Vault Unlock", "Mechanical latch into resonant chord"),
             ("synth_swell", "Synth Swell", "Smooth analog fifth rise"),
             ("brass", "Brass Fanfare", "Short bold horn triad"),

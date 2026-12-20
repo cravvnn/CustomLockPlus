@@ -39,7 +39,7 @@ Grab the latest Windows build from the [Releases](https://github.com/cravvnn/Cus
 
 ### Audio (Built-in & Custom WAV / MP3 / OGG / FLAC)
 - **Hit sounds**: 13 original synthesized combos, independent Body Shot and Headshot mixing, or custom audio files across Deadlock's hit indicator events.
-- **Gameplay cues**: 10 original synthesized presets each plus custom audio import for **Level up**, **Wall jump**, **Wooden crates & holiday gifts**, **Heavy crates**, and **Golden statues**, with live PCM16 waveform and instant audio preview.
+- **Gameplay cues**: 10 original synthesized presets each plus custom audio import for **Ability point (AP)**, **Wall jump**, **Wooden crates & holiday gifts**, **Heavy crates**, and **Golden statues**, with live PCM16 waveform and instant audio preview.
 
 ### Safe Addon Workflow
 - **Live previews from your own game files**: Hero models, portraits, Vindicta's scope overlay, and Midtown's surface palette are read locally from your own `pak01_dir.vpk` at runtime. No copyrighted game assets are bundled in the app or repository.

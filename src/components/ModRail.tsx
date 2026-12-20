@@ -16,16 +16,19 @@ import {
   Volume2,
 } from "lucide-react";
 import {
+  AppBootstrap,
   ConflictEntry,
   MOD_CATALOG,
   ModConfig,
   ModId,
   ModMeta,
+  SoundPresetInfo,
 } from "../state/types";
 import { applyBrightness } from "./ColorWheel";
 
 interface ModRailProps {
   config: ModConfig;
+  bootstrap: AppBootstrap;
   selectedMod: ModId;
   conflicts: ConflictEntry[];
   onSelect: (id: ModId) => void;
@@ -58,9 +61,22 @@ function renderIcon(id: ModId) {
   }
 }
 
+function formatPresetId(id: string): string {
+  return id
+    .split("_")
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+function findPresetName(list: SoundPresetInfo[], id: string): string {
+  return list.find((p) => p.id === id)?.name ?? formatPresetId(id);
+}
+
 function getRowPreview(
   id: ModId,
-  cfg: ModConfig
+  cfg: ModConfig,
+  bootstrap: AppBootstrap
 ): { swatches?: string[]; text: string } {
   switch (id) {
     case "heroColor": {
@@ -100,31 +116,55 @@ function getRowPreview(
       return { text: "Dusk & winter skybox" };
     case "vindictaScope":
       return { text: "No black border" };
-    case "hitSounds":
+    case "hitSounds": {
       if (cfg.hitSounds.customBodyPath || cfg.hitSounds.customHeadPath) {
         return { text: "Custom audio" };
       }
+      const comboName = (cid: string) =>
+        bootstrap.hitCombos.find((c) => c.id === cid)?.name ?? formatPresetId(cid);
       return {
         text:
           cfg.hitSounds.mode === "combo"
-            ? cfg.hitSounds.comboId
-            : `${cfg.hitSounds.bodyId} / ${cfg.hitSounds.headId}`,
+            ? comboName(cfg.hitSounds.comboId)
+            : `${comboName(cfg.hitSounds.bodyId)} / ${comboName(cfg.hitSounds.headId)}`,
       };
+    }
     case "levelUpSound":
-      return { text: cfg.levelUpSound.customPath ? "Custom audio" : cfg.levelUpSound.presetId.replace("_", " ") };
+      return {
+        text: cfg.levelUpSound.customPath
+          ? "Custom audio"
+          : findPresetName(bootstrap.levelUpPresets, cfg.levelUpSound.presetId),
+      };
     case "wallJumpSound":
-      return { text: cfg.wallJumpSound.customPath ? "Custom audio" : cfg.wallJumpSound.presetId.replace("_", " ") };
+      return {
+        text: cfg.wallJumpSound.customPath
+          ? "Custom audio"
+          : findPresetName(bootstrap.wallJumpPresets, cfg.wallJumpSound.presetId),
+      };
     case "woodenCratesSound":
-      return { text: cfg.woodenCratesSound.customPath ? "Custom audio" : cfg.woodenCratesSound.presetId.replace("_", " ") };
+      return {
+        text: cfg.woodenCratesSound.customPath
+          ? "Custom audio"
+          : findPresetName(bootstrap.woodenCratesPresets, cfg.woodenCratesSound.presetId),
+      };
     case "heavyCratesSound":
-      return { text: cfg.heavyCratesSound.customPath ? "Custom audio" : cfg.heavyCratesSound.presetId.replace("_", " ") };
+      return {
+        text: cfg.heavyCratesSound.customPath
+          ? "Custom audio"
+          : findPresetName(bootstrap.heavyCratesPresets, cfg.heavyCratesSound.presetId),
+      };
     case "goldenStatuesSound":
-      return { text: cfg.goldenStatuesSound.customPath ? "Custom audio" : cfg.goldenStatuesSound.presetId.replace("_", " ") };
+      return {
+        text: cfg.goldenStatuesSound.customPath
+          ? "Custom audio"
+          : findPresetName(bootstrap.goldenStatuesPresets, cfg.goldenStatuesSound.presetId),
+      };
   }
 }
 
 export const ModRail: React.FC<ModRailProps> = ({
   config,
+  bootstrap,
   selectedMod,
   conflicts,
   onSelect,
@@ -148,7 +188,7 @@ export const ModRail: React.FC<ModRailProps> = ({
             {items.map((mod) => {
               const enabled = config[mod.id].enabled;
               const isSelected = selectedMod === mod.id;
-              const preview = getRowPreview(mod.id, config);
+              const preview = getRowPreview(mod.id, config, bootstrap);
               const covered = conflictByMod.has(mod.id);
 
               return (

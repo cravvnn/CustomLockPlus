@@ -264,7 +264,7 @@ export const MOD_CATALOG: ModMeta[] = [
   { id: "allyHealthBar", label: "Ally health bar", group: "hud", summary: "Choose the overhead health bar color for teammates." },
   { id: "vindictaScope", label: "Vindicta scope", group: "hud", summary: "Hide the black scope border while keeping your reticle and zoom." },
   { id: "hitSounds", label: "Hit sounds", group: "audio", summary: "Replace body shot and headshot confirmations, or drop in your own audio." },
-  { id: "levelUpSound", label: "Level up", group: "audio", summary: "Plays when you earn an ability point." },
+  { id: "levelUpSound", label: "Ability point", group: "audio", summary: "Replaces the sound when you unlock an ability point (AP)." },
   { id: "wallJumpSound", label: "Wall jump", group: "audio", summary: "Plays whenever you push off a wall." },
   { id: "woodenCratesSound", label: "Wooden crates", group: "audio", summary: "Plays when breaking wooden crates and holiday gifts." },
   { id: "heavyCratesSound", label: "Heavy crates", group: "audio", summary: "Plays when a charged melee breaks a heavy crate." },

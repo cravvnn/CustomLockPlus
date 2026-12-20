@@ -363,6 +363,7 @@ export const App: React.FC = () => {
         <div className="workbench">
           <ModRail
             config={state.draft}
+            bootstrap={state.bootstrap}
             selectedMod={state.selectedMod}
             conflicts={state.bootstrap.conflicts}
             onSelect={(id) => dispatch({ type: "SELECT_MOD", modId: id })}

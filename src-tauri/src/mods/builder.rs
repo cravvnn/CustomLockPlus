@@ -140,7 +140,7 @@ pub fn plan_mod_paths(game_vpk: &VpkPackage, cfg: &ModConfig) -> Vec<ModFileSumm
         let paths = level_up_sound_paths();
         out.push(ModFileSummary {
             mod_id: "levelUpSound".into(),
-            label: "Level up".into(),
+            label: "Ability point".into(),
             file_count: paths.len(),
             paths,
         });
