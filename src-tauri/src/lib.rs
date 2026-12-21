@@ -24,15 +24,18 @@ use crate::manager::conflicts::{
     prioritize_managed_vpk, restore_disabled_vpk, scan_conflicts, ConflictEntry, DisabledModInfo,
 };
 use crate::manager::gameinfo::{
-    ensure_addons_mounted, is_addons_mounted, strip_legacy_outline_convars,
+    ensure_addons_mounted, is_addons_mounted, is_gameinfo_readonly, read_search_paths_summary,
+    strip_legacy_outline_convars,
 };
 use crate::manager::history::{list_history, record_snapshot, restore_snapshot, HistoryEntry};
 use crate::manager::process::{
-    clear_staged, commit_staged_if_ready, find_deadlock_pid, is_deadlock_running,
-    launch_deadlock_via_steam, read_staged, staged_vpk_path, wait_for_pid_exit, write_staged_meta,
-    StagedOperation,
+    cleanup_stale_tmp_vpks, clear_staged, commit_staged_if_ready, find_deadlock_pid,
+    is_deadlock_running, launch_deadlock_via_steam, open_releases_page_browser, read_staged,
+    staged_vpk_path, wait_for_pid_exit, write_staged_meta, StagedOperation,
 };
-use crate::manager::steam::{detect_deadlock_dir, game_vpk_path, is_valid_deadlock_dir};
+use crate::manager::steam::{
+    addons_dir, detect_deadlock_dir, game_vpk_path, is_valid_deadlock_dir, save_deadlock_dir,
+};
 use crate::mods::builder::{build_all_mods, build_single_mod, plan_mod_paths, ModFileSummary};
 use crate::mods::config::ModConfig;
 use crate::source2::vpk::{write_vpk, VpkPackage};
@@ -134,6 +137,7 @@ pub struct DeadlockStatus {
     pub running: bool,
     pub staged: Option<StagedOperation>,
     pub committed_summary: Option<String>,
+    pub addons_mounted: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -155,12 +159,17 @@ fn bootstrap_state_inner(
     app: Option<&tauri::AppHandle>,
     override_dir: Option<String>,
 ) -> Result<AppBootstrap, String> {
-    let dir = override_dir
+    let explicit_dir = override_dir
         .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-        .or_else(detect_deadlock_dir);
+        .map(PathBuf::from);
+    let dir = explicit_dir.clone().or_else(detect_deadlock_dir);
 
     let valid = dir.as_deref().map(is_valid_deadlock_dir).unwrap_or(false);
+    if valid {
+        if let Some(ref picked) = explicit_dir {
+            save_deadlock_dir(picked);
+        }
+    }
     let pid = find_deadlock_pid();
     let deadlock_running = pid.is_some();
 
@@ -170,6 +179,7 @@ fn bootstrap_state_inner(
                 ensure_exit_watcher(handle, Some(root), p);
             }
         } else {
+            cleanup_stale_tmp_vpks(root);
             // If a staged VPK was waiting from an earlier session and Deadlock is now closed, commit it now.
             let _ = commit_staged_if_ready(root);
         }
@@ -254,6 +264,10 @@ fn get_deadlock_status(app: tauri::AppHandle, deadlock_dir: Option<String>) -> D
         .filter(|p| is_valid_deadlock_dir(p));
     let pid = find_deadlock_pid();
 
+    let addons_mounted = root_opt
+        .as_deref()
+        .and_then(|r| is_addons_mounted(r).ok());
+
     if let Some(p) = pid {
         ensure_exit_watcher(&app, root_opt.as_deref(), p);
         let staged = root_opt.as_deref().and_then(read_staged);
@@ -261,20 +275,28 @@ fn get_deadlock_status(app: tauri::AppHandle, deadlock_dir: Option<String>) -> D
             running: true,
             staged,
             committed_summary: None,
+            addons_mounted,
         };
     }
 
     let mut committed_summary = None;
     if let Some(root) = root_opt.as_deref() {
+        cleanup_stale_tmp_vpks(root);
         if let Ok(Some(op)) = commit_staged_if_ready(root) {
             committed_summary = Some(op.summary);
         }
     }
 
+    let addons_mounted_after = root_opt
+        .as_deref()
+        .and_then(|r| is_addons_mounted(r).ok())
+        .or(addons_mounted);
+
     DeadlockStatus {
         running: false,
         staged: root_opt.as_deref().and_then(read_staged),
         committed_summary,
+        addons_mounted: addons_mounted_after,
     }
 }
 
@@ -291,6 +313,105 @@ fn cancel_staged_apply(deadlock_dir: String) -> Result<(), String> {
 #[tauri::command]
 fn launch_deadlock() -> Result<(), String> {
     launch_deadlock_via_steam()
+}
+
+#[tauri::command]
+fn open_releases_page() -> Result<(), String> {
+    open_releases_page_browser()
+}
+
+/// One-click post-patch repair: re-inserts `Game citadel/addons` above `Game citadel` in
+/// `gameinfo.gi` without rebuilding the installed VPK.
+#[tauri::command]
+fn remount_addons(app: tauri::AppHandle, deadlock_dir: String) -> Result<AppBootstrap, String> {
+    let root = Path::new(&deadlock_dir);
+    if !is_valid_deadlock_dir(root) {
+        return Err("Select a valid Deadlock installation folder first.".into());
+    }
+    let _ = ensure_addons_mounted(root)?;
+    let _ = strip_legacy_outline_convars(root)?;
+    bootstrap_state_inner(Some(&app), Some(deadlock_dir))
+}
+
+/// Generate a privacy-redacted diagnostic report suitable for pasting into GitHub issues.
+#[tauri::command]
+fn get_debug_info(deadlock_dir: Option<String>) -> String {
+    let mut lines = Vec::new();
+    lines.push(format!("CustomLock+ v{}", env!("CARGO_PKG_VERSION")));
+    lines.push(format!("Deadlock running: {}", is_deadlock_running()));
+
+    let root_opt = deadlock_dir
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(detect_deadlock_dir);
+
+    let Some(root) = root_opt else {
+        lines.push("Install detected: no".into());
+        return lines.join("\n");
+    };
+
+    let valid = is_valid_deadlock_dir(&root);
+    lines.push(format!("Install valid: {valid}"));
+    if !valid {
+        return lines.join("\n");
+    }
+
+    let mounted = is_addons_mounted(&root).unwrap_or(false);
+    let readonly = is_gameinfo_readonly(&root);
+    lines.push(format!(
+        "gameinfo.gi addons mounted above citadel: {mounted} (readonly: {readonly})"
+    ));
+
+    let managed = find_managed_vpk(&root);
+    let managed_name = managed
+        .as_ref()
+        .and_then(|(p, _)| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "none".into());
+    lines.push(format!("Managed VPK: {managed_name}"));
+
+    if let Some(staged) = read_staged(&root) {
+        lines.push(format!(
+            "Staged op: {} -> {} ({} files)",
+            staged.action, staged.target_vpk_name, staged.files_written
+        ));
+    }
+
+    let sp = read_search_paths_summary(&root);
+    if !sp.is_empty() {
+        lines.push("SearchPaths:".into());
+        for s in sp {
+            lines.push(format!("  {s}"));
+        }
+    }
+
+    let addons = addons_dir(&root);
+    if let Ok(entries) = fs::read_dir(&addons) {
+        let mut vpks: Vec<String> = entries
+            .filter_map(|e| e.ok())
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.to_ascii_lowercase().ends_with(".vpk") {
+                    let kb = e.metadata().map(|m| m.len() / 1024).unwrap_or(0);
+                    Some(format!("  {name} ({kb} KB)"))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        vpks.sort();
+        lines.push(format!("addons/ VPKs ({}):", vpks.len()));
+        lines.extend(vpks);
+    }
+
+    let disabled = list_disabled_vpks(&root);
+    if !disabled.is_empty() {
+        lines.push(format!("addons_disabled/ ({}):", disabled.len()));
+        for d in disabled {
+            lines.push(format!("  {} ({} KB)", d.vpk_name, d.size_bytes / 1024));
+        }
+    }
+
+    lines.join("\n")
 }
 
 #[tauri::command]
@@ -547,6 +668,9 @@ fn resolve_conflict(
     deadlock_dir: String,
     vpk_name: String,
 ) -> Result<AppBootstrap, String> {
+    if is_deadlock_running() {
+        return Err("Close Deadlock first before moving addon VPKs.".into());
+    }
     let root = Path::new(&deadlock_dir);
     let moved = disable_conflicting_vpk(root, &vpk_name)?;
     let _ = record_snapshot(
@@ -564,6 +688,9 @@ fn restore_disabled_mod(
     deadlock_dir: String,
     vpk_name: String,
 ) -> Result<AppBootstrap, String> {
+    if is_deadlock_running() {
+        return Err("Close Deadlock first before restoring addon VPKs.".into());
+    }
     let root = Path::new(&deadlock_dir);
     let _ = restore_disabled_vpk(root, &vpk_name)?;
     bootstrap_state_inner(Some(&app), Some(deadlock_dir))
@@ -575,6 +702,9 @@ fn restore_history_entry(
     deadlock_dir: String,
     snapshot_id: String,
 ) -> Result<AppBootstrap, String> {
+    if is_deadlock_running() {
+        return Err("Close Deadlock first before restoring a snapshot.".into());
+    }
     let root = Path::new(&deadlock_dir);
     let _ = restore_snapshot(root, &snapshot_id)?;
     bootstrap_state_inner(Some(&app), Some(deadlock_dir))
@@ -638,6 +768,9 @@ pub fn run() {
             get_deadlock_status,
             cancel_staged_apply,
             launch_deadlock,
+            open_releases_page,
+            remount_addons,
+            get_debug_info,
             review_changes,
             apply_mods,
             remove_all_mods,

@@ -1,11 +1,17 @@
-import React from "react";
-import { FolderOpen, RotateCcw, Upload, Download, X } from "lucide-react";
+import React, { useState } from "react";
+import { Clipboard, Copy, Download, FolderOpen, RotateCcw, Sparkles, Upload, X } from "lucide-react";
 import {
+  APP_VERSION,
   ConflictEntry,
+  decodeShareCode,
   DisabledModInfo,
+  encodeShareCode,
   HistoryEntry,
   ModConfig,
+  normalizeImportedConfig,
   ReviewPlan,
+  sanitizeConfigForShare,
+  STARTER_PRESETS,
 } from "../state/types";
 
 interface ReviewModalProps {
@@ -277,7 +283,9 @@ interface SettingsModalProps {
   config: ModConfig;
   onClose: () => void;
   onPickFolder: () => void;
-  onImportProfile: (cfg: ModConfig) => void;
+  onImportProfile: (cfg: ModConfig, toast?: string) => void;
+  onCopyDebugInfo: () => void;
+  onToast: (message: string) => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -288,11 +296,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onPickFolder,
   onImportProfile,
+  onCopyDebugInfo,
+  onToast,
 }) => {
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [codeInput, setCodeInput] = useState("");
+  const [codeError, setCodeError] = useState<string | null>(null);
+
   const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(config, null, 2)], {
-      type: "application/json",
-    });
+    const blob = new Blob(
+      [JSON.stringify(sanitizeConfigForShare(config), null, 2)],
+      { type: "application/json" }
+    );
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -307,16 +322,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as ModConfig;
-        if (parsed && parsed.heroColor && parsed.hitSounds) {
+        const parsed = normalizeImportedConfig(JSON.parse(String(reader.result)));
+        if (parsed) {
           onImportProfile(parsed);
           onClose();
+        } else {
+          setCodeError("That file is not a valid CustomLock+ profile.");
         }
       } catch {
-        // ignore invalid file
+        setCodeError("Could not parse JSON profile file.");
       }
     };
     reader.readAsText(file);
+  };
+
+  const handleCopyCode = async () => {
+    const code = encodeShareCode(config);
+    try {
+      await navigator.clipboard.writeText(code);
+      onToast("Copied loadout code to clipboard.");
+    } catch {
+      setCodeError("Could not access clipboard.");
+    }
+  };
+
+  const handleApplyCode = () => {
+    const parsed = decodeShareCode(codeInput);
+    if (!parsed) {
+      setCodeError("Invalid loadout code. Paste a CLP1:... code or JSON.");
+      return;
+    }
+    setCodeError(null);
+    setCodeInput("");
+    setPasteOpen(false);
+    onImportProfile(parsed, "Loaded loadout code into draft. Review and apply when ready.");
+    onClose();
   };
 
   return (
@@ -345,8 +385,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="control-label">Addon mount status</div>
               <div className="control-hint">
                 {addonsMounted
-                  ? "gameinfo.gi mounts citadel/addons."
-                  : "gameinfo.gi will mount citadel/addons automatically on Apply."}
+                  ? "gameinfo.gi mounts citadel/addons above citadel."
+                  : managedVpkName
+                    ? "gameinfo.gi was reset by a Deadlock update. Use Re-enable mods."
+                    : "gameinfo.gi will mount citadel/addons automatically on Apply."}
               </div>
             </div>
             <span className="mono control-hint">
@@ -354,14 +396,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </span>
           </div>
 
-          <div className="list-row">
-            <div>
-              <div className="control-label">Shareable profile</div>
-              <div className="control-hint">
-                Save or load your full color and sound setup as a JSON file.
-              </div>
+          <div className="settings-block">
+            <div className="control-label">Starter presets</div>
+            <div className="control-hint">
+              Load a curated starting loadout into your draft (you still review before applying).
             </div>
-            <div style={{ display: "flex", gap: 8 }}>
+            <div className="preset-chip-row">
+              {STARTER_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="icon-btn"
+                  title={preset.description}
+                  onClick={() => {
+                    onImportProfile(
+                      preset.config,
+                      `Loaded "${preset.name}" into draft. Review and apply when ready.`
+                    );
+                    onClose();
+                  }}
+                >
+                  <Sparkles size={13} aria-hidden="true" />
+                  <span>{preset.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="settings-block">
+            <div className="control-label">Shareable profile</div>
+            <div className="control-hint">
+              Copy a one-line loadout code for Discord/chat, or save and load a JSON file. Local audio file paths are stripped automatically.
+            </div>
+            <div className="preset-chip-row">
+              <button type="button" className="icon-btn" onClick={() => void handleCopyCode()}>
+                <Copy size={14} aria-hidden="true" />
+                <span>Copy code</span>
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => {
+                  setPasteOpen((v) => !v);
+                  setCodeError(null);
+                }}
+              >
+                <Clipboard size={14} aria-hidden="true" />
+                <span>Paste code</span>
+              </button>
               <button type="button" className="icon-btn" onClick={handleExportJson}>
                 <Download size={14} aria-hidden="true" />
                 <span>Save JSON</span>
@@ -377,10 +459,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </label>
             </div>
+            {pasteOpen && (
+              <div className="code-paste-row">
+                <input
+                  type="text"
+                  className="code-paste-input mono"
+                  placeholder="Paste CLP1:... loadout code"
+                  value={codeInput}
+                  onChange={(e) => setCodeInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleApplyCode();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!codeInput.trim()}
+                  onClick={handleApplyCode}
+                >
+                  Load
+                </button>
+              </div>
+            )}
+            {codeError && (
+              <div className="control-hint" style={{ color: "var(--status-danger)" }}>
+                {codeError}
+              </div>
+            )}
+          </div>
+
+          <div className="list-row">
+            <div>
+              <div className="control-label">Diagnostics</div>
+              <div className="control-hint">
+                Copies version, VPK slots, and gameinfo SearchPaths with usernames removed.
+              </div>
+            </div>
+            <button type="button" className="icon-btn" onClick={onCopyDebugInfo}>
+              <Copy size={14} aria-hidden="true" />
+              <span>Copy debug info</span>
+            </button>
           </div>
 
           <div className="control-hint">
-            CustomLock+ is free, open-source software (MIT). It only builds standard Source 2 VPK files and never injects DLLs or edits game memory.
+            CustomLock+ v{APP_VERSION} · MIT open source. Builds standard Source 2 VPK files only and never injects DLLs or edits game memory.
           </div>
         </div>
         <div className="modal-foot">

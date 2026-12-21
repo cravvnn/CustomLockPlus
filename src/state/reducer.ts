@@ -24,13 +24,20 @@ export interface AppState {
   selectedMod: ModId;
   activeDrawer: "none" | "review" | "restore" | "conflicts" | "settings";
   reviewPlan: ReviewPlan | null;
+  latestVersion: string | null;
 }
 
 export type AppAction =
   | { type: "LOADED"; payload: AppBootstrap; preserveDraft?: boolean }
   | { type: "SET_PREVIEW_LOADING"; loading: boolean }
   | { type: "SET_PREVIEW_ASSETS"; assets: PreviewAssets | null }
-  | { type: "SET_DEADLOCK_STATUS"; running: boolean; staged: StagedOperation | null }
+  | {
+      type: "SET_DEADLOCK_STATUS";
+      running: boolean;
+      staged: StagedOperation | null;
+      addonsMounted?: boolean | null;
+    }
+  | { type: "SET_LATEST_VERSION"; version: string | null }
   | { type: "SET_BUSY"; label: string | null }
   | { type: "SET_ERROR"; message: string | null }
   | { type: "SET_TOAST"; message: string | null }
@@ -41,7 +48,7 @@ export type AppAction =
   | { type: "SET_DRAWER"; drawer: AppState["activeDrawer"] }
   | { type: "APPLIED"; result: ApplyResult; toast: string }
   | { type: "CLEAR_STAGED"; toast?: string }
-  | { type: "IMPORT_PROFILE"; config: ModConfig };
+  | { type: "IMPORT_PROFILE"; config: ModConfig; toast?: string };
 
 export const INITIAL_STATE: AppState = {
   loading: true,
@@ -58,6 +65,7 @@ export const INITIAL_STATE: AppState = {
   selectedMod: "heroColor",
   activeDrawer: "none",
   reviewPlan: null,
+  latestVersion: null,
 };
 
 export function appReducer(state: AppState, action: AppAction): AppState {
@@ -85,7 +93,13 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         ...state,
         deadlockRunning: action.running,
         stagedOp: action.staged,
+        bootstrap:
+          state.bootstrap && typeof action.addonsMounted === "boolean"
+            ? { ...state.bootstrap, addonsMounted: action.addonsMounted }
+            : state.bootstrap,
       };
+    case "SET_LATEST_VERSION":
+      return { ...state, latestVersion: action.version };
     case "SET_BUSY":
       return {
         ...state,
@@ -175,7 +189,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         draft: structuredClone(action.config),
-        toast: "Loaded profile into draft. Review and apply when ready.",
+        toast: action.toast ?? "Loaded profile into draft. Review and apply when ready.",
       };
   }
 }

@@ -3,16 +3,20 @@ import {
   applyMods,
   bootstrapState,
   cancelStagedApply,
+  checkLatestRelease,
   exportVpk,
   getDeadlockStatus,
+  getDebugInfo,
   getPreviewAssets,
   launchDeadlock,
   listenDeadlockEvents,
+  openReleasesPage,
   pickCustomAudioFile,
   pickDeadlockFolder,
   pickExportVpkPath,
   previewSound,
   prioritizeCustomLock,
+  remountAddons,
   removeAllMods,
   resolveConflict,
   restoreDisabledMod,
@@ -35,7 +39,7 @@ import {
   countPendingChanges,
   INITIAL_STATE,
 } from "./state/reducer";
-import { ModId } from "./state/types";
+import { APP_VERSION, isNewerVersion, ModId } from "./state/types";
 
 export const App: React.FC = () => {
   const [state, dispatch] = useReducer(appReducer, INITIAL_STATE);
@@ -56,6 +60,11 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     void loadBootstrap();
+    void checkLatestRelease().then((tag) => {
+      if (tag && isNewerVersion(tag, APP_VERSION)) {
+        dispatch({ type: "SET_LATEST_VERSION", version: tag });
+      }
+    });
   }, [loadBootstrap]);
 
   // Load real Deadlock visual assets asynchronously from pak01_dir.vpk once install path is known
@@ -128,6 +137,7 @@ export const App: React.FC = () => {
           type: "SET_DEADLOCK_STATUS",
           running: status.running,
           staged: status.staged,
+          addonsMounted: status.addonsMounted,
         });
         if (status.committedSummary) {
           void loadBootstrap(deadlockDir ?? undefined, false);
@@ -165,6 +175,42 @@ export const App: React.FC = () => {
       dispatch({ type: "SET_TOAST", message: "Launching Deadlock via Steam..." });
     } catch (err) {
       dispatch({ type: "SET_ERROR", message: String(err) });
+    }
+  };
+
+  const handleOpenReleases = async () => {
+    try {
+      await openReleasesPage();
+    } catch (err) {
+      dispatch({ type: "SET_ERROR", message: String(err) });
+    }
+  };
+
+  const handleRemountAddons = async () => {
+    if (!deadlockDir) return;
+    dispatch({ type: "SET_BUSY", label: "Re-enabling addons in gameinfo.gi..." });
+    try {
+      const next = await remountAddons(deadlockDir);
+      dispatch({ type: "LOADED", payload: next, preserveDraft: true });
+      dispatch({
+        type: "SET_TOAST",
+        message: "Re-enabled citadel/addons in gameinfo.gi. Restart Deadlock if it is running.",
+      });
+    } catch (err) {
+      dispatch({ type: "SET_ERROR", message: String(err) });
+    }
+  };
+
+  const handleCopyDebugInfo = async () => {
+    try {
+      const text = await getDebugInfo(deadlockDir);
+      await navigator.clipboard.writeText(text);
+      dispatch({
+        type: "SET_TOAST",
+        message: "Copied redacted debug info to clipboard.",
+      });
+    } catch (err) {
+      dispatch({ type: "SET_ERROR", message: `Could not copy debug info: ${err}` });
     }
   };
 
@@ -342,8 +388,10 @@ export const App: React.FC = () => {
         validInstall={validInstall}
         deadlockRunning={state.deadlockRunning}
         conflicts={state.bootstrap?.conflicts ?? []}
+        latestVersion={state.latestVersion}
         onPickFolder={() => void handlePickFolder()}
         onLaunchDeadlock={() => void handleLaunchDeadlock()}
+        onOpenReleases={() => void handleOpenReleases()}
         onOpenConflicts={() => dispatch({ type: "SET_DRAWER", drawer: "conflicts" })}
         onOpenSettings={() => dispatch({ type: "SET_DRAWER", drawer: "settings" })}
       />
@@ -371,6 +419,27 @@ export const App: React.FC = () => {
           />
 
           <div style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0 }}>
+            {validInstall &&
+              state.bootstrap.managedVpkName &&
+              !state.bootstrap.addonsMounted && (
+                <div style={{ padding: "12px 32px 0" }}>
+                  <div className="remount-banner" role="status">
+                    <span>
+                      Deadlock updated and reset <span className="mono">gameinfo.gi</span> — your mods are still saved in{" "}
+                      <span className="mono">{state.bootstrap.managedVpkName}</span>.
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={Boolean(state.busyLabel)}
+                      onClick={() => void handleRemountAddons()}
+                    >
+                      Re-enable mods
+                    </button>
+                  </div>
+                </div>
+              )}
+
             {state.error && (
               <div style={{ padding: "12px 32px 0" }}>
                 <div className="error-banner" role="alert">
@@ -459,7 +528,11 @@ export const App: React.FC = () => {
           config={state.draft}
           onClose={() => dispatch({ type: "SET_DRAWER", drawer: "none" })}
           onPickFolder={() => void handlePickFolder()}
-          onImportProfile={(cfg) => dispatch({ type: "IMPORT_PROFILE", config: cfg })}
+          onImportProfile={(cfg, toast) =>
+            dispatch({ type: "IMPORT_PROFILE", config: cfg, toast })
+          }
+          onCopyDebugInfo={() => void handleCopyDebugInfo()}
+          onToast={(message) => dispatch({ type: "SET_TOAST", message })}
         />
       )}
 

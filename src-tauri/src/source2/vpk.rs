@@ -1,9 +1,10 @@
 //! Pure-Rust Valve VPK v1/v2 reader (multi-archive) and v2 writer with full CRC32 + MD5 hashes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crc32fast::Hasher as Crc32;
 use md5::{Digest, Md5};
@@ -131,8 +132,14 @@ impl VpkPackage {
         self.entries.keys().cloned().collect()
     }
 
-    /// Read the first `max_bytes` of an entry (fast header peek without reading multi-MB textures!).
-    pub fn read_prefix(&self, name: &str, max_bytes: usize) -> Result<Vec<u8>, VpkError> {
+    /// Read the first `max_bytes` of an entry using a caller-owned archive handle pool so
+    /// batch header scans (e.g., 1,000+ map textures) avoid reopening `.vpk` files repeatedly.
+    pub fn read_prefix_pooled(
+        &self,
+        name: &str,
+        max_bytes: usize,
+        pool: &mut HashMap<PathBuf, File>,
+    ) -> Result<Vec<u8>, VpkError> {
         let entry = self
             .entries
             .get(name)
@@ -145,13 +152,25 @@ impl VpkPackage {
         if out.len() < max_bytes && entry.entry_length > 0 {
             let need = (max_bytes - out.len()).min(entry.entry_length as usize);
             let (archive_path, offset) = self.resolve_archive(entry);
-            let mut f = File::open(&archive_path)?;
+            let f = match pool.entry(archive_path) {
+                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    let opened = File::open(e.key())?;
+                    e.insert(opened)
+                }
+            };
             f.seek(SeekFrom::Start(offset))?;
             let start = out.len();
             out.resize(start + need, 0);
             f.read_exact(&mut out[start..])?;
         }
         Ok(out)
+    }
+
+    /// Read the first `max_bytes` of an entry (fast header peek without reading multi-MB textures!).
+    pub fn read_prefix(&self, name: &str, max_bytes: usize) -> Result<Vec<u8>, VpkError> {
+        let mut pool = HashMap::new();
+        self.read_prefix_pooled(name, max_bytes, &mut pool)
     }
 
     /// Read full entry bytes and verify CRC32.
@@ -302,9 +321,9 @@ pub fn write_vpk<P: AsRef<Path>>(
     whole_hasher.update(&archive_md5_hash);
     let whole_md5 = whole_hasher.finalize();
 
-    // Atomic write via temporary sibling file
+    // Atomic write via temporary sibling file with fsync + short retry for AV scanners on Windows
     let tmp_path = dest.with_extension("vpk.tmp");
-    {
+    let write_res = (|| -> std::io::Result<()> {
         let mut f = File::create(&tmp_path)?;
         f.write_all(&header)?;
         f.write_all(&tree)?;
@@ -313,9 +332,31 @@ pub fn write_vpk<P: AsRef<Path>>(
         f.write_all(&tree_md5)?;
         f.write_all(&archive_md5_hash)?;
         f.write_all(&whole_md5)?;
-        f.flush()?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err.into());
     }
-    fs::rename(&tmp_path, dest)?;
+
+    let mut last_err = None;
+    for attempt in 0..4 {
+        match fs::rename(&tmp_path, dest) {
+            Ok(()) => {
+                last_err = None;
+                break;
+            }
+            Err(e) => {
+                last_err = Some(e);
+                std::thread::sleep(Duration::from_millis(35 * (attempt + 1)));
+            }
+        }
+    }
+    if let Some(err) = last_err {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err.into());
+    }
     Ok(())
 }
 

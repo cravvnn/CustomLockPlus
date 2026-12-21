@@ -19,8 +19,8 @@ CustomLock+ builds and installs standard Source 2 `pakXX_dir.vpk` addons directl
 
 Grab the latest Windows build from the [Releases](https://github.com/cravvnn/CustomLockPlus/releases) page:
 
-- **Installer (`CustomLock+_1.0.0_x64-setup.exe`)**: Standard Windows installer with Start Menu shortcut and normal Windows uninstall.
-- **Portable (`CustomLock+_1.0.0_x64-portable.zip`)**: Extract and run `customlock-plus.exe` directly with no installation step.
+- **Installer (`CustomLock+_1.0.1_x64-setup.exe`)**: Standard Windows installer with Start Menu shortcut and normal Windows uninstall.
+- **Portable (`CustomLock+_1.0.1_x64-portable.zip`)**: Extract and run `customlock-plus.exe` directly with no installation step.
 
 > **Note on Windows SmartScreen:** Release binaries are currently unsigned. On first launch, Windows may show *"Windows protected your PC"*. Click **More info → Run anyway**, or build directly from source below.
 
@@ -46,8 +46,9 @@ Grab the latest Windows build from the [Releases](https://github.com/cravvnn/Cus
 - **Stage and swap on exit**: Automatically detects if `deadlock.exe` is running. Changes stage safely and swap into `citadel/addons/` automatically when Deadlock closes using native Win32 process synchronization (`WaitForSingleObject`, zero polling).
 - **One-click Launch Deadlock**: Launch straight through Steam (`steam://rungameid/1422450`) when the game is closed.
 - **Conflict scanner & priority swap**: Detects other `pak*_dir.vpk` addons overlapping your active mods. Promote CustomLock+ to `pak01_dir.vpk` in one click while keeping other mods (such as CompLock) active, or move a conflicting VPK non-destructively to `citadel/addons_disabled`.
-- **Review before Apply & 12-step Restore**: Shows exact file counts and target VPK before writing, backs up `gameinfo.gi` once before mounting `citadel/addons`, and keeps 12 snapshots for one-click rollback.
-- **Standalone Export & JSON Profiles**: Export any individual mod or full loadout as a shareable `.vpk`, or save and load your settings as JSON.
+- **Post-patch 1-click repair & read-only `gameinfo.gi` support**: Automatically detects when a Deadlock update resets `gameinfo.gi` and offers a 1-click **Re-enable mods** banner without rebuilding your VPK; preserves read-only `gameinfo.gi` attributes safely.
+- **Review before Apply & 12-step Restore**: Shows exact file counts and target VPK before writing atomically, backs up `gameinfo.gi` once before mounting `citadel/addons` above `citadel`, and keeps 12 snapshots for one-click rollback.
+- **Starter Presets, Loadout Codes & Export**: Includes built-in starter presets, 1-line `CLP1:` shareable loadout codes (with local audio paths stripped), JSON profiles, standalone VPK export, and redacted debug info copy.
 
 ## VPK Safety
 
@@ -85,7 +86,7 @@ bun run tauri build
 
 Built outputs appear at:
 - `src-tauri/target/release/customlock-plus.exe`
-- `src-tauri/target/release/bundle/nsis/CustomLock+_1.0.0_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/CustomLock+_1.0.1_x64-setup.exe`
 
 Run the Rust backend test suite (automatically runs full 14-mod VPK verification when Deadlock is installed locally):
 

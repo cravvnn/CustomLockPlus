@@ -1,8 +1,9 @@
 //! Master VPK mod builder: generates exact, VPK-safe Source 2 overrides directly from the user's
 //! live Deadlock `pak01_dir.vpk` so updates and new heroes work automatically.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+use std::sync::OnceLock;
 
 use rayon::prelude::*;
 use serde::Serialize;
@@ -277,10 +278,10 @@ pub fn build_all_mods(game_vpk: &VpkPackage, cfg: &ModConfig) -> Result<BuildOut
 
         let generated: Vec<(String, Vec<u8>)> = map_paths
             .par_iter()
-            .filter_map(|p| {
+            .map_init(HashMap::new, |pool, p| {
                 let l = p.to_ascii_lowercase();
                 if is_world_color_tex(&l) {
-                    let prefix = game_vpk.read_prefix(p, 4096).ok()?;
+                    let prefix = game_vpk.read_prefix_pooled(p, 4096, pool).ok()?;
                     let info = read_vtex_header(&prefix)?;
                     let r = linear_to_srgb_u8(info.reflectivity[0]).max(26);
                     let g = linear_to_srgb_u8(info.reflectivity[1]).max(26);
@@ -300,15 +301,17 @@ pub fn build_all_mods(game_vpk: &VpkPackage, cfg: &ModConfig) -> Result<BuildOut
                     None
                 }
             })
+            .filter_map(|x| x)
             .collect();
         for (p, data) in generated {
             files.insert(p, data);
         }
     }
 
-    // 6. Galaxy Sky (procedural seamless 6-face cosmic nebula cubemap)
+    // 6. Galaxy Sky (procedural seamless 6-face cosmic nebula cubemap, cached across repacks)
     if cfg.galaxy_sky.enabled {
-        let sky_vtex = generate_galaxy_sky_vtex(512);
+        static SKY_CACHE: OnceLock<Vec<u8>> = OnceLock::new();
+        let sky_vtex = SKY_CACHE.get_or_init(|| generate_galaxy_sky_vtex(512));
         for p in discover_skybox_textures(&all_paths) {
             files.insert(p, sky_vtex.clone());
         }
@@ -337,10 +340,12 @@ pub fn build_all_mods(game_vpk: &VpkPackage, cfg: &ModConfig) -> Result<BuildOut
         };
 
         let body_pcm = resolve_pcm(
+            "Hit sounds (body)",
             cfg.hit_sounds.custom_body_path.as_deref(),
             || synthesize_hit_sound(body_id, false),
         )?;
         let head_pcm = resolve_pcm(
+            "Hit sounds (headshot)",
             cfg.hit_sounds.custom_head_path.as_deref(),
             || synthesize_hit_sound(head_id, true),
         )?;
@@ -366,9 +371,11 @@ pub fn build_all_mods(game_vpk: &VpkPackage, cfg: &ModConfig) -> Result<BuildOut
     }
 
     if cfg.level_up_sound.enabled {
-        let pcm = resolve_pcm(cfg.level_up_sound.custom_path.as_deref(), || {
-            synthesize_category_sound("level_up", &cfg.level_up_sound.preset_id)
-        })?;
+        let pcm = resolve_pcm(
+            "Ability point",
+            cfg.level_up_sound.custom_path.as_deref(),
+            || synthesize_category_sound("level_up", &cfg.level_up_sound.preset_id),
+        )?;
         let vsnd = build_vsnd_pcm16(SAMPLE_RATE, 1, &pcm);
         for p in level_up_sound_paths() {
             files.insert(p, vsnd.clone());
@@ -376,9 +383,11 @@ pub fn build_all_mods(game_vpk: &VpkPackage, cfg: &ModConfig) -> Result<BuildOut
     }
 
     if cfg.wall_jump_sound.enabled {
-        let pcm = resolve_pcm(cfg.wall_jump_sound.custom_path.as_deref(), || {
-            synthesize_category_sound("wall_jump", &cfg.wall_jump_sound.preset_id)
-        })?;
+        let pcm = resolve_pcm(
+            "Wall jump",
+            cfg.wall_jump_sound.custom_path.as_deref(),
+            || synthesize_category_sound("wall_jump", &cfg.wall_jump_sound.preset_id),
+        )?;
         let vsnd = build_vsnd_pcm16(SAMPLE_RATE, 1, &pcm);
         for p in wall_jump_sound_paths() {
             files.insert(p, vsnd.clone());
@@ -386,9 +395,11 @@ pub fn build_all_mods(game_vpk: &VpkPackage, cfg: &ModConfig) -> Result<BuildOut
     }
 
     if cfg.wooden_crates_sound.enabled {
-        let pcm = resolve_pcm(cfg.wooden_crates_sound.custom_path.as_deref(), || {
-            synthesize_category_sound("wooden_crates", &cfg.wooden_crates_sound.preset_id)
-        })?;
+        let pcm = resolve_pcm(
+            "Wooden crates",
+            cfg.wooden_crates_sound.custom_path.as_deref(),
+            || synthesize_category_sound("wooden_crates", &cfg.wooden_crates_sound.preset_id),
+        )?;
         let vsnd = build_vsnd_pcm16(SAMPLE_RATE, 1, &pcm);
         for p in wooden_crate_sound_paths() {
             files.insert(p, vsnd.clone());
@@ -396,9 +407,11 @@ pub fn build_all_mods(game_vpk: &VpkPackage, cfg: &ModConfig) -> Result<BuildOut
     }
 
     if cfg.heavy_crates_sound.enabled {
-        let pcm = resolve_pcm(cfg.heavy_crates_sound.custom_path.as_deref(), || {
-            synthesize_category_sound("heavy_crates", &cfg.heavy_crates_sound.preset_id)
-        })?;
+        let pcm = resolve_pcm(
+            "Heavy crates",
+            cfg.heavy_crates_sound.custom_path.as_deref(),
+            || synthesize_category_sound("heavy_crates", &cfg.heavy_crates_sound.preset_id),
+        )?;
         let vsnd = build_vsnd_pcm16(SAMPLE_RATE, 1, &pcm);
         for p in heavy_crate_sound_paths() {
             files.insert(p, vsnd.clone());
@@ -406,9 +419,11 @@ pub fn build_all_mods(game_vpk: &VpkPackage, cfg: &ModConfig) -> Result<BuildOut
     }
 
     if cfg.golden_statues_sound.enabled {
-        let pcm = resolve_pcm(cfg.golden_statues_sound.custom_path.as_deref(), || {
-            synthesize_category_sound("golden_statues", &cfg.golden_statues_sound.preset_id)
-        })?;
+        let pcm = resolve_pcm(
+            "Golden statues",
+            cfg.golden_statues_sound.custom_path.as_deref(),
+            || synthesize_category_sound("golden_statues", &cfg.golden_statues_sound.preset_id),
+        )?;
         let vsnd = build_vsnd_pcm16(SAMPLE_RATE, 1, &pcm);
         for p in golden_statue_sound_paths() {
             files.insert(p, vsnd.clone());
@@ -457,14 +472,17 @@ pub fn build_single_mod(
     build_all_mods(game_vpk, &single)
 }
 
-fn resolve_pcm<F>(custom_path: Option<&str>, fallback: F) -> Result<Vec<i16>, String>
+fn resolve_pcm<F>(label: &str, custom_path: Option<&str>, fallback: F) -> Result<Vec<i16>, String>
 where
     F: FnOnce() -> Vec<i16>,
 {
-    if let Some(p) = custom_path {
-        if !p.trim().is_empty() && Path::new(p).exists() {
-            return decode_custom_audio(p);
+    if let Some(p) = custom_path.map(str::trim).filter(|s| !s.is_empty()) {
+        if !Path::new(p).is_file() {
+            return Err(format!(
+                "Custom audio file for {label} was moved or deleted ({p}). Pick a new file or click 'Use preset'."
+            ));
         }
+        return decode_custom_audio(p);
     }
     Ok(fallback())
 }

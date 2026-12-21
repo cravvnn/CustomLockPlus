@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertTriangle, FolderOpen, Play, Settings } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, FolderOpen, Play, Settings } from "lucide-react";
 import { ConflictEntry } from "../state/types";
 
 interface TopBarProps {
@@ -7,8 +7,10 @@ interface TopBarProps {
   validInstall: boolean;
   deadlockRunning: boolean;
   conflicts: ConflictEntry[];
+  latestVersion: string | null;
   onPickFolder: () => void;
   onLaunchDeadlock: () => void;
+  onOpenReleases: () => void;
   onOpenConflicts: () => void;
   onOpenSettings: () => void;
 }
@@ -18,8 +20,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   validInstall,
   deadlockRunning,
   conflicts,
+  latestVersion,
   onPickFolder,
   onLaunchDeadlock,
+  onOpenReleases,
   onOpenConflicts,
   onOpenSettings,
 }) => {
@@ -61,6 +65,17 @@ export const TopBar: React.FC<TopBarProps> = ({
         <span className="brand-name">
           CustomLock<span className="brand-plus">+</span>
         </span>
+        {latestVersion && (
+          <button
+            type="button"
+            className="update-pill"
+            onClick={onOpenReleases}
+            title={`Download CustomLock+ ${latestVersion} from GitHub Releases`}
+          >
+            <span>{latestVersion} available</span>
+            <ArrowUpRight size={12} strokeWidth={2.2} aria-hidden="true" />
+          </button>
+        )}
       </div>
 
       <div className="topbar-meta">

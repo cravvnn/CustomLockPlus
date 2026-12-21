@@ -69,8 +69,22 @@ pub fn commit_staged_if_ready(deadlock_root: &Path) -> Result<Option<StagedOpera
             if target.exists() {
                 let _ = fs::remove_file(&target);
             }
-            fs::rename(&staged_vpk, &target)
-                .map_err(|e| format!("Failed to commit staged VPK: {e}"))?;
+            let mut last_err = None;
+            for attempt in 0..4 {
+                match fs::rename(&staged_vpk, &target) {
+                    Ok(()) => {
+                        last_err = None;
+                        break;
+                    }
+                    Err(e) => {
+                        last_err = Some(e);
+                        std::thread::sleep(std::time::Duration::from_millis(50 * (attempt + 1)));
+                    }
+                }
+            }
+            if let Some(e) = last_err {
+                return Err(format!("Failed to commit staged VPK: {e}"));
+            }
         }
     }
 
@@ -82,6 +96,44 @@ pub fn commit_staged_if_ready(deadlock_root: &Path) -> Result<Option<StagedOpera
 pub fn clear_staged(deadlock_root: &Path) {
     let _ = fs::remove_file(staged_meta_path(deadlock_root));
     let _ = fs::remove_file(staged_vpk_path(deadlock_root));
+}
+
+/// Clean up any leftover `*.vpk.tmp` files in `citadel/addons/` from an interrupted write.
+pub fn cleanup_stale_tmp_vpks(deadlock_root: &Path) {
+    let dir = addons_dir(deadlock_root);
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.filter_map(|e| e.ok()) {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if name.ends_with(".vpk.tmp") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Open the official CustomLock+ GitHub Releases page in the default browser.
+pub fn open_releases_page_browser() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        Command::new("cmd")
+            .args([
+                "/C",
+                "start",
+                "",
+                "https://github.com/cravvnn/CustomLockPlus/releases",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Failed to open browser: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Opening browser links is only supported on Windows".into())
+    }
 }
 
 /// Launch Deadlock through Steam (`steam://rungameid/1422450`) without spawning a console window.

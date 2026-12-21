@@ -1,3 +1,5 @@
+export const APP_VERSION = "1.0.1";
+
 export type ModId =
   | "heroColor"
   | "soulOrbs"
@@ -148,6 +150,7 @@ export interface DeadlockStatus {
   running: boolean;
   staged: StagedOperation | null;
   committedSummary: string | null;
+  addonsMounted?: boolean | null;
 }
 
 export interface SoundPreview {
@@ -268,3 +271,164 @@ export const MOD_CATALOG: ModMeta[] = [
   { id: "heavyCratesSound", label: "Heavy crates", group: "audio", summary: "Plays when a charged melee breaks a heavy crate." },
   { id: "goldenStatuesSound", label: "Golden statues", group: "audio", summary: "Plays when you shatter a golden statue." },
 ];
+
+export interface StarterPreset {
+  id: string;
+  name: string;
+  description: string;
+  config: ModConfig;
+}
+
+export const STARTER_PRESETS: StarterPreset[] = [
+  {
+    id: "high_vis_comp",
+    name: "High-Vis Comp",
+    description: "Matte yellow heroes, cyan enemy bar, per-team orbs, bright outlines, clean scope, Pixel hits.",
+    config: {
+      ...DEFAULT_CONFIG,
+      heroColor: { enabled: true, hex: "#FFFF00", brightness: 100, finish: "matte" },
+      enemyHealthBar: { enabled: true, hex: "#00F5FF", brightness: 100 },
+      soulOrbs: {
+        enabled: true,
+        mode: "per_team",
+        hex: "#00FFAA",
+        brightness: 100,
+        enemyHex: "#FF3B30",
+        enemyBrightness: 110,
+      },
+      outlines: {
+        enabled: true,
+        enemyHex: "#FFFF00",
+        enemyBrightness: 110,
+        allyHex: "#00FFFF",
+        allyBrightness: 100,
+      },
+      vindictaScope: { enabled: true },
+      hitSounds: { ...DEFAULT_CONFIG.hitSounds, enabled: true, mode: "combo", comboId: "pixel" },
+    },
+  },
+  {
+    id: "max_fps_clean",
+    name: "Max FPS Clean",
+    description: "Flat Midtown textures, clean scope, crisp enemy health bar, and bright enemy outlines.",
+    config: {
+      ...DEFAULT_CONFIG,
+      mapTextures: { enabled: true },
+      enemyHealthBar: { enabled: true, hex: "#00F5FF", brightness: 100 },
+      outlines: {
+        enabled: true,
+        enemyHex: "#FFFF00",
+        enemyBrightness: 100,
+        allyHex: "#00FFFF",
+        allyBrightness: 100,
+      },
+      vindictaScope: { enabled: true },
+    },
+  },
+  {
+    id: "audio_only",
+    name: "Audio Only",
+    description: "Original visuals with crisp custom hit sounds and gameplay audio cues.",
+    config: {
+      ...DEFAULT_CONFIG,
+      hitSounds: { ...DEFAULT_CONFIG.hitSounds, enabled: true, mode: "combo", comboId: "pixel" },
+      levelUpSound: { ...DEFAULT_CONFIG.levelUpSound, enabled: true, presetId: "checkpoint" },
+      wallJumpSound: { ...DEFAULT_CONFIG.wallJumpSound, enabled: true, presetId: "bubblegum" },
+      woodenCratesSound: { ...DEFAULT_CONFIG.woodenCratesSound, enabled: true, presetId: "clean_snap" },
+      heavyCratesSound: { ...DEFAULT_CONFIG.heavyCratesSound, enabled: true, presetId: "anvil" },
+      goldenStatuesSound: { ...DEFAULT_CONFIG.goldenStatuesSound, enabled: true, presetId: "golden_chime" },
+    },
+  },
+];
+
+/** Strip local filesystem paths before sharing a profile or loadout code with friends. */
+export function sanitizeConfigForShare(cfg: ModConfig): ModConfig {
+  const copy = structuredClone(cfg);
+  copy.hitSounds.customBodyPath = null;
+  copy.hitSounds.customHeadPath = null;
+  copy.levelUpSound.customPath = null;
+  copy.wallJumpSound.customPath = null;
+  copy.woodenCratesSound.customPath = null;
+  copy.heavyCratesSound.customPath = null;
+  copy.goldenStatuesSound.customPath = null;
+  return copy;
+}
+
+/** Merge a partial/older imported ModConfig cleanly over DEFAULT_CONFIG. */
+export function normalizeImportedConfig(raw: unknown): ModConfig | null {
+  if (!raw || typeof raw !== "object") return null;
+  const src = raw as Partial<ModConfig>;
+  if (!src.heroColor || !src.hitSounds) return null;
+  return {
+    heroColor: { ...DEFAULT_CONFIG.heroColor, ...src.heroColor },
+    enemyHealthBar: { ...DEFAULT_CONFIG.enemyHealthBar, ...src.enemyHealthBar },
+    allyHealthBar: { ...DEFAULT_CONFIG.allyHealthBar, ...src.allyHealthBar },
+    soulOrbs: { ...DEFAULT_CONFIG.soulOrbs, ...src.soulOrbs },
+    outlines: {
+      enabled: Boolean(src.outlines?.enabled),
+      enemyHex: src.outlines?.enemyHex ?? DEFAULT_CONFIG.outlines.enemyHex,
+      enemyBrightness: src.outlines?.enemyBrightness ?? DEFAULT_CONFIG.outlines.enemyBrightness,
+      allyHex: src.outlines?.allyHex ?? DEFAULT_CONFIG.outlines.allyHex,
+      allyBrightness: src.outlines?.allyBrightness ?? DEFAULT_CONFIG.outlines.allyBrightness,
+    },
+    mapTextures: { ...DEFAULT_CONFIG.mapTextures, ...src.mapTextures },
+    galaxySky: { ...DEFAULT_CONFIG.galaxySky, ...src.galaxySky },
+    vindictaScope: { ...DEFAULT_CONFIG.vindictaScope, ...src.vindictaScope },
+    hitSounds: { ...DEFAULT_CONFIG.hitSounds, ...src.hitSounds },
+    levelUpSound: { ...DEFAULT_CONFIG.levelUpSound, ...src.levelUpSound },
+    wallJumpSound: { ...DEFAULT_CONFIG.wallJumpSound, ...src.wallJumpSound },
+    woodenCratesSound: { ...DEFAULT_CONFIG.woodenCratesSound, ...src.woodenCratesSound },
+    heavyCratesSound: { ...DEFAULT_CONFIG.heavyCratesSound, ...src.heavyCratesSound },
+    goldenStatuesSound: { ...DEFAULT_CONFIG.goldenStatuesSound, ...src.goldenStatuesSound },
+  };
+}
+
+export function encodeShareCode(cfg: ModConfig): string {
+  const json = JSON.stringify(sanitizeConfigForShare(cfg));
+  const bytes = new TextEncoder().encode(json);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  const b64 = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `CLP1:${b64}`;
+}
+
+export function decodeShareCode(input: string): ModConfig | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  try {
+    if (trimmed.startsWith("{")) {
+      return normalizeImportedConfig(JSON.parse(trimmed));
+    }
+    const payload = trimmed.startsWith("CLP1:") ? trimmed.slice(5).trim() : trimmed;
+    const std = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = std + "=".repeat((4 - (std.length % 4)) % 4);
+    const bin = atob(padded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    const json = new TextDecoder().decode(bytes);
+    return normalizeImportedConfig(JSON.parse(json));
+  } catch {
+    return null;
+  }
+}
+
+export function isNewerVersion(latestTag: string, current: string): boolean {
+  const parse = (v: string) =>
+    v
+      .trim()
+      .replace(/^v/i, "")
+      .split(".")
+      .map((n) => parseInt(n, 10) || 0);
+  const a = parse(latestTag);
+  const b = parse(current);
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const av = a[i] ?? 0;
+    const bv = b[i] ?? 0;
+    if (av !== bv) return av > bv;
+  }
+  return false;
+}

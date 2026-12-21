@@ -1,6 +1,6 @@
 [package]
 name = "customlock-plus"
-version = "1.0.0"
+version = "1.0.1"
 description = "Open-source VPK mod studio for Valve's Deadlock"
 authors = ["CustomLock+ Contributors"]
 repository = "https://github.com/cravvnn/CustomLockPlus"

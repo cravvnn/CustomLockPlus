@@ -53,6 +53,47 @@ export async function launchDeadlock(): Promise<void> {
   return invoke<void>("launch_deadlock");
 }
 
+export async function openReleasesPage(): Promise<void> {
+  if (!isTauriRuntime()) {
+    window.open("https://github.com/cravvnn/CustomLockPlus/releases", "_blank", "noopener");
+    return;
+  }
+  return invoke<void>("open_releases_page");
+}
+
+export async function remountAddons(deadlockDir: string): Promise<AppBootstrap> {
+  if (!isTauriRuntime()) return mockBootstrap();
+  return invoke<AppBootstrap>("remount_addons", { deadlockDir });
+}
+
+export async function getDebugInfo(deadlockDir: string | null): Promise<string> {
+  if (!isTauriRuntime()) {
+    return "CustomLock+ (browser preview mode)";
+  }
+  return invoke<string>("get_debug_info", { deadlockDir });
+}
+
+export async function checkLatestRelease(): Promise<string | null> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(
+      "https://api.github.com/repos/cravvnn/CustomLockPlus/releases/latest",
+      {
+        headers: { Accept: "application/vnd.github+json" },
+        signal: controller.signal,
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { tag_name?: string };
+    return typeof data.tag_name === "string" ? data.tag_name : null;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 export async function listenDeadlockEvents(handlers: {
   onStagedCommitted: (op: StagedOperation) => void;
   onStagedError: (err: string) => void;

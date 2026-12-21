@@ -193,9 +193,19 @@ fn rename_vpk_family(dir: &Path, old_prefix: &str, new_prefix: &str) -> Result<(
             to_rename.push((dir.join(&name), dir.join(new_name)));
         }
     }
+    let mut renamed: Vec<(PathBuf, PathBuf)> = Vec::new();
     for (from, to) in to_rename {
-        fs::rename(&from, &to)
-            .map_err(|e| format!("Failed to rename {} to {}: {e}", from.display(), to.display()))?;
+        if let Err(e) = fs::rename(&from, &to) {
+            for (orig_from, orig_to) in renamed.into_iter().rev() {
+                let _ = fs::rename(&orig_to, &orig_from);
+            }
+            return Err(format!(
+                "Failed to rename {} to {}: {e}",
+                from.display(),
+                to.display()
+            ));
+        }
+        renamed.push((from, to));
     }
     Ok(())
 }
