@@ -6,10 +6,25 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AppSettings {
     deadlock_dir: Option<String>,
+    #[serde(default = "default_true")]
+    auto_check_updates: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            deadlock_dir: None,
+            auto_check_updates: true,
+        }
+    }
 }
 
 fn settings_file_path() -> PathBuf {
@@ -19,10 +34,38 @@ fn settings_file_path() -> PathBuf {
     base.join("CustomLockPlus").join("settings.json")
 }
 
+fn read_app_settings() -> AppSettings {
+    fs::read_to_string(settings_file_path())
+        .ok()
+        .and_then(|raw| serde_json::from_str::<AppSettings>(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn write_app_settings(settings: &AppSettings) {
+    let path = settings_file_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(settings) {
+        let _ = fs::write(path, json);
+    }
+}
+
+/// Load whether background update metadata checks are enabled (defaults to true).
+pub fn load_auto_check_updates() -> bool {
+    read_app_settings().auto_check_updates
+}
+
+/// Persist the background update check preference without disturbing saved install path.
+pub fn save_auto_check_updates(enabled: bool) {
+    let mut settings = read_app_settings();
+    settings.auto_check_updates = enabled;
+    write_app_settings(&settings);
+}
+
 /// Load a previously saved custom Deadlock install path if it still exists and is valid.
 pub fn load_saved_deadlock_dir() -> Option<PathBuf> {
-    let raw = fs::read_to_string(settings_file_path()).ok()?;
-    let parsed: AppSettings = serde_json::from_str(&raw).ok()?;
+    let parsed = read_app_settings();
     let path = PathBuf::from(parsed.deadlock_dir?.trim());
     if is_valid_deadlock_dir(&path) {
         Some(path)
@@ -36,16 +79,9 @@ pub fn save_deadlock_dir(dir: &Path) {
     if !is_valid_deadlock_dir(dir) {
         return;
     }
-    let path = settings_file_path();
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let settings = AppSettings {
-        deadlock_dir: Some(dir.to_string_lossy().into_owned()),
-    };
-    if let Ok(json) = serde_json::to_string_pretty(&settings) {
-        let _ = fs::write(path, json);
-    }
+    let mut settings = read_app_settings();
+    settings.deadlock_dir = Some(dir.to_string_lossy().into_owned());
+    write_app_settings(&settings);
 }
 
 /// Verify whether a directory is a valid Deadlock root (`<root>/game/citadel/pak01_dir.vpk`).

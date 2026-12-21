@@ -112,19 +112,14 @@ pub fn cleanup_stale_tmp_vpks(deadlock_root: &Path) {
     }
 }
 
-/// Open the official CustomLock+ GitHub Releases page in the default browser.
-pub fn open_releases_page_browser() -> Result<(), String> {
+/// Open a validated CustomLock+ GitHub Releases URL in the default browser.
+pub fn open_releases_page_browser(url: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         Command::new("cmd")
-            .args([
-                "/C",
-                "start",
-                "",
-                "https://github.com/cravvnn/CustomLockPlus/releases",
-            ])
+            .args(["/C", "start", "", url])
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Failed to open browser: {e}"))?;
@@ -132,6 +127,7 @@ pub fn open_releases_page_browser() -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
+        let _ = url;
         Err("Opening browser links is only supported on Windows".into())
     }
 }

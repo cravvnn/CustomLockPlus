@@ -3,13 +3,15 @@ import {
   applyMods,
   bootstrapState,
   cancelStagedApply,
-  checkLatestRelease,
+  checkForUpdates,
   exportVpk,
   getDeadlockStatus,
   getDebugInfo,
   getPreviewAssets,
+  installUpdate,
   launchDeadlock,
   listenDeadlockEvents,
+  listenUpdateProgress,
   openReleasesPage,
   pickCustomAudioFile,
   pickDeadlockFolder,
@@ -22,6 +24,7 @@ import {
   restoreDisabledMod,
   restoreHistoryEntry,
   reviewChanges,
+  setAutoCheckUpdates,
 } from "./api";
 import { ActionBar } from "./components/ActionBar";
 import { Inspector } from "./components/Inspector";
@@ -33,18 +36,29 @@ import {
   SettingsModal,
 } from "./components/Overlays";
 import { TopBar } from "./components/TopBar";
+import { UpdateNotice } from "./components/UpdateNotice";
 import {
   appReducer,
   countEnabledMods,
   countPendingChanges,
   INITIAL_STATE,
 } from "./state/reducer";
-import { APP_VERSION, isNewerVersion, ModId } from "./state/types";
+import { ModId } from "./state/types";
 
 export const App: React.FC = () => {
   const [state, dispatch] = useReducer(appReducer, INITIAL_STATE);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const loadedAssetsDirRef = useRef<string | null>(null);
+  const initialUpdateCheckedRef = useRef(false);
+
+  const runUpdateCheck = useCallback(async (manual: boolean) => {
+    dispatch({ type: "UPDATE_CHECK_START", manual });
+    const result = await checkForUpdates();
+    dispatch({ type: "UPDATE_CHECK_DONE", result, manual });
+    if (manual && result.status === "available" && result.update) {
+      dispatch({ type: "SET_DRAWER", drawer: "none" });
+    }
+  }, []);
 
   const loadBootstrap = useCallback(
     async (overrideDir?: string, preserveDraft = false) => {
@@ -60,12 +74,30 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     void loadBootstrap();
-    void checkLatestRelease().then((tag) => {
-      if (tag && isNewerVersion(tag, APP_VERSION)) {
-        dispatch({ type: "SET_LATEST_VERSION", version: tag });
-      }
-    });
   }, [loadBootstrap]);
+
+  // Run one background metadata-only update check shortly after launch if enabled
+  const autoCheckUpdates = state.bootstrap?.autoCheckUpdates;
+  useEffect(() => {
+    if (initialUpdateCheckedRef.current || autoCheckUpdates === undefined) return;
+    initialUpdateCheckedRef.current = true;
+    if (!autoCheckUpdates) return;
+    const id = window.setTimeout(() => {
+      void runUpdateCheck(false);
+    }, 1200);
+    return () => window.clearTimeout(id);
+  }, [autoCheckUpdates, runUpdateCheck]);
+
+  // Subscribe to Rust download / SHA-256 verification progress events
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    void listenUpdateProgress((progress) => {
+      dispatch({ type: "UPDATE_PROGRESS", progress });
+    }).then((fn) => {
+      cleanup = fn;
+    });
+    return () => cleanup?.();
+  }, []);
 
   // Load real Deadlock visual assets asynchronously from pak01_dir.vpk once install path is known
   const deadlockDir = state.bootstrap?.deadlockDir ?? null;
@@ -178,11 +210,60 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleOpenReleases = async () => {
+  const handleOpenReleases = async (url?: string) => {
     try {
-      await openReleasesPage();
+      await openReleasesPage(url);
     } catch (err) {
+      dispatch({
+        type: "UPDATE_INSTALL_BLOCKED",
+        message: "Could not open release notes. Your installed CustomLock+ is unchanged.",
+        isError: true,
+      });
       dispatch({ type: "SET_ERROR", message: String(err) });
+    }
+  };
+
+  const handleToggleAutoCheckUpdates = async (enabled: boolean) => {
+    const saved = await setAutoCheckUpdates(enabled);
+    dispatch({ type: "SET_AUTO_CHECK_UPDATES", enabled: saved });
+  };
+
+  const handleUpdateNow = async () => {
+    const avail = state.update.available;
+    if (!avail || state.update.installing) return;
+
+    // Explicit safety guards (never queue a surprise restart or discard draft changes)
+    if (state.busyLabel) {
+      dispatch({
+        type: "UPDATE_INSTALL_BLOCKED",
+        message: "Finish the active build first, then click Update now. CustomLock+ will stay open.",
+      });
+      return;
+    }
+    if (countPendingChanges(state.draft, state.installed) > 0) {
+      dispatch({
+        type: "UPDATE_INSTALL_BLOCKED",
+        message: "Apply or discard your pending changes first, then click Update now. CustomLock+ will stay open.",
+      });
+      return;
+    }
+    if (state.stagedOp) {
+      dispatch({
+        type: "UPDATE_INSTALL_BLOCKED",
+        message: "Close Deadlock so your staged VPK finishes applying, then click Update now. CustomLock+ will stay open.",
+      });
+      return;
+    }
+
+    dispatch({ type: "UPDATE_INSTALL_START" });
+    try {
+      await installUpdate(avail);
+    } catch (err) {
+      dispatch({
+        type: "UPDATE_INSTALL_BLOCKED",
+        message: `Update could not start: ${err}. Click Update now to retry.`,
+        isError: true,
+      });
     }
   };
 
@@ -388,18 +469,40 @@ export const App: React.FC = () => {
         validInstall={validInstall}
         deadlockRunning={state.deadlockRunning}
         conflicts={state.bootstrap?.conflicts ?? []}
-        latestVersion={state.latestVersion}
+        updateReminderVersion={
+          state.update.available && state.update.dismissed
+            ? state.update.available.version
+            : null
+        }
         onPickFolder={() => void handlePickFolder()}
         onLaunchDeadlock={() => void handleLaunchDeadlock()}
-        onOpenReleases={() => void handleOpenReleases()}
+        onReopenUpdateNotice={() => dispatch({ type: "UPDATE_REOPEN" })}
         onOpenConflicts={() => dispatch({ type: "SET_DRAWER", drawer: "conflicts" })}
         onOpenSettings={() => dispatch({ type: "SET_DRAWER", drawer: "settings" })}
       />
+
+      <div className="app-content-slot">
+        {state.update.available && !state.update.dismissed && (
+          <UpdateNotice
+            update={state.update.available}
+            detail={state.update.detail}
+            installing={state.update.installing}
+            error={state.update.error}
+            notesOpen={state.update.notesOpen}
+            onLater={() => dispatch({ type: "UPDATE_LATER" })}
+            onToggleNotes={() => dispatch({ type: "UPDATE_TOGGLE_NOTES" })}
+            onOpenFullNotes={() =>
+              void handleOpenReleases(state.update.available?.notesUrl)
+            }
+            onUpdateNow={() => void handleUpdateNow()}
+          />
+        )}
 
       {state.loading || !state.bootstrap ? (
         <div
           style={{
             display: "flex",
+            flex: 1,
             alignItems: "center",
             justifyContent: "center",
             color: "var(--ink-secondary)",
@@ -472,6 +575,7 @@ export const App: React.FC = () => {
           </div>
         </div>
       )}
+      </div>
 
       <ActionBar
         pendingCount={pendingCount}
@@ -526,11 +630,18 @@ export const App: React.FC = () => {
           addonsMounted={state.bootstrap.addonsMounted}
           managedVpkName={state.bootstrap.managedVpkName}
           config={state.draft}
+          autoCheckUpdates={state.update.autoCheck}
+          updateChecking={state.update.checking}
+          updateStatus={state.update.settingsStatus}
           onClose={() => dispatch({ type: "SET_DRAWER", drawer: "none" })}
           onPickFolder={() => void handlePickFolder()}
           onImportProfile={(cfg, toast) =>
             dispatch({ type: "IMPORT_PROFILE", config: cfg, toast })
           }
+          onToggleAutoCheckUpdates={(enabled) =>
+            void handleToggleAutoCheckUpdates(enabled)
+          }
+          onCheckUpdatesNow={() => void runUpdateCheck(true)}
           onCopyDebugInfo={() => void handleCopyDebugInfo()}
           onToast={(message) => dispatch({ type: "SET_TOAST", message })}
         />

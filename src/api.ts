@@ -2,8 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
+  APP_VERSION,
   AppBootstrap,
   ApplyResult,
+  AvailableUpdate,
   DeadlockStatus,
   DEFAULT_CONFIG,
   ModConfig,
@@ -12,6 +14,8 @@ import {
   SoundPreview,
   SoundWaveform,
   StagedOperation,
+  UpdateCheckResult,
+  UpdateProgress,
 } from "./state/types";
 
 export function isTauriRuntime(): boolean {
@@ -53,12 +57,48 @@ export async function launchDeadlock(): Promise<void> {
   return invoke<void>("launch_deadlock");
 }
 
-export async function openReleasesPage(): Promise<void> {
+export async function openReleasesPage(url?: string): Promise<void> {
+  const target = url ?? "https://github.com/cravvnn/CustomLockPlus/releases";
   if (!isTauriRuntime()) {
-    window.open("https://github.com/cravvnn/CustomLockPlus/releases", "_blank", "noopener");
+    window.open(target, "_blank", "noopener");
     return;
   }
-  return invoke<void>("open_releases_page");
+  return invoke<void>("open_releases_page", { url: url ?? null });
+}
+
+export async function checkForUpdates(): Promise<UpdateCheckResult> {
+  if (!isTauriRuntime()) {
+    return {
+      status: "up_to_date",
+      currentVersion: APP_VERSION,
+      installKind: "portable",
+      update: null,
+      message: null,
+    };
+  }
+  return invoke<UpdateCheckResult>("check_for_updates");
+}
+
+export async function installUpdate(update: AvailableUpdate): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke<void>("install_update", { update });
+}
+
+export async function setAutoCheckUpdates(enabled: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) return enabled;
+  return invoke<boolean>("set_auto_check_updates", { enabled });
+}
+
+export async function listenUpdateProgress(
+  onProgress: (progress: UpdateProgress) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  const unlisten = await listen<UpdateProgress>("update-progress", (event) => {
+    onProgress(event.payload);
+  });
+  return unlisten;
 }
 
 export async function remountAddons(deadlockDir: string): Promise<AppBootstrap> {
@@ -71,27 +111,6 @@ export async function getDebugInfo(deadlockDir: string | null): Promise<string> 
     return "CustomLock+ (browser preview mode)";
   }
   return invoke<string>("get_debug_info", { deadlockDir });
-}
-
-export async function checkLatestRelease(): Promise<string | null> {
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 4000);
-  try {
-    const res = await fetch(
-      "https://api.github.com/repos/cravvnn/CustomLockPlus/releases/latest",
-      {
-        headers: { Accept: "application/vnd.github+json" },
-        signal: controller.signal,
-      }
-    );
-    if (!res.ok) return null;
-    const data = (await res.json()) as { tag_name?: string };
-    return typeof data.tag_name === "string" ? data.tag_name : null;
-  } catch {
-    return null;
-  } finally {
-    window.clearTimeout(timeout);
-  }
 }
 
 export async function listenDeadlockEvents(handlers: {
@@ -345,6 +364,8 @@ function mockBootstrap(): AppBootstrap {
     managedVpkName: "pak01_dir.vpk",
     deadlockRunning: false,
     stagedOperation: null,
+    autoCheckUpdates: true,
+    installKind: "portable",
     installedConfig: {
       ...DEFAULT_CONFIG,
       heroColor: { enabled: true, hex: "#FFFF00", brightness: 100, finish: "original" },

@@ -1,13 +1,29 @@
 import {
+  APP_VERSION,
   AppBootstrap,
   ApplyResult,
+  AvailableUpdate,
   DEFAULT_CONFIG,
   ModConfig,
   ModId,
   PreviewAssets,
   ReviewPlan,
   StagedOperation,
+  UpdateCheckResult,
+  UpdateProgress,
 } from "./types";
+
+export interface UpdateState {
+  autoCheck: boolean;
+  checking: boolean;
+  installing: boolean;
+  available: AvailableUpdate | null;
+  dismissed: boolean;
+  notesOpen: boolean;
+  detail: string;
+  error: boolean;
+  settingsStatus: string;
+}
 
 export interface AppState {
   loading: boolean;
@@ -24,7 +40,7 @@ export interface AppState {
   selectedMod: ModId;
   activeDrawer: "none" | "review" | "restore" | "conflicts" | "settings";
   reviewPlan: ReviewPlan | null;
-  latestVersion: string | null;
+  update: UpdateState;
 }
 
 export type AppAction =
@@ -37,7 +53,15 @@ export type AppAction =
       staged: StagedOperation | null;
       addonsMounted?: boolean | null;
     }
-  | { type: "SET_LATEST_VERSION"; version: string | null }
+  | { type: "UPDATE_CHECK_START"; manual: boolean }
+  | { type: "UPDATE_CHECK_DONE"; result: UpdateCheckResult; manual: boolean }
+  | { type: "UPDATE_LATER" }
+  | { type: "UPDATE_REOPEN" }
+  | { type: "UPDATE_TOGGLE_NOTES" }
+  | { type: "UPDATE_INSTALL_START" }
+  | { type: "UPDATE_PROGRESS"; progress: UpdateProgress }
+  | { type: "UPDATE_INSTALL_BLOCKED"; message: string; isError?: boolean }
+  | { type: "SET_AUTO_CHECK_UPDATES"; enabled: boolean }
   | { type: "SET_BUSY"; label: string | null }
   | { type: "SET_ERROR"; message: string | null }
   | { type: "SET_TOAST"; message: string | null }
@@ -49,6 +73,18 @@ export type AppAction =
   | { type: "APPLIED"; result: ApplyResult; toast: string }
   | { type: "CLEAR_STAGED"; toast?: string }
   | { type: "IMPORT_PROFILE"; config: ModConfig; toast?: string };
+
+const INITIAL_UPDATE_STATE: UpdateState = {
+  autoCheck: true,
+  checking: false,
+  installing: false,
+  available: null,
+  dismissed: false,
+  notesOpen: false,
+  detail: `Installed: ${APP_VERSION}. Download and install only when you click Update now.`,
+  error: false,
+  settingsStatus: "Nothing downloads or installs until you choose Update now.",
+};
 
 export const INITIAL_STATE: AppState = {
   loading: true,
@@ -65,7 +101,7 @@ export const INITIAL_STATE: AppState = {
   selectedMod: "heroColor",
   activeDrawer: "none",
   reviewPlan: null,
-  latestVersion: null,
+  update: INITIAL_UPDATE_STATE,
 };
 
 export function appReducer(state: AppState, action: AppAction): AppState {
@@ -83,6 +119,10 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           ? state.draft
           : structuredClone(action.payload.installedConfig),
         installed: structuredClone(action.payload.installedConfig),
+        update: {
+          ...state.update,
+          autoCheck: action.payload.autoCheckUpdates,
+        },
       };
     case "SET_PREVIEW_LOADING":
       return { ...state, previewLoading: action.loading };
@@ -98,8 +138,119 @@ export function appReducer(state: AppState, action: AppAction): AppState {
             ? { ...state.bootstrap, addonsMounted: action.addonsMounted }
             : state.bootstrap,
       };
-    case "SET_LATEST_VERSION":
-      return { ...state, latestVersion: action.version };
+    case "UPDATE_CHECK_START":
+      return {
+        ...state,
+        update: {
+          ...state.update,
+          checking: true,
+          settingsStatus: action.manual
+            ? "Checking GitHub Releases..."
+            : state.update.settingsStatus,
+        },
+      };
+    case "UPDATE_CHECK_DONE": {
+      const r = action.result;
+      if (r.status === "available" && r.update) {
+        const defaultDetail = r.update.canInstall
+          ? `Installed: ${r.currentVersion}. Download and install only when you click Update now.`
+          : `Installed: ${r.currentVersion}. Open the release page to download this update.`;
+        return {
+          ...state,
+          update: {
+            ...state.update,
+            checking: false,
+            available: r.update,
+            dismissed: action.manual ? false : state.update.dismissed,
+            detail: defaultDetail,
+            error: false,
+            settingsStatus: `CustomLock+ ${r.update.version} is available (installed: ${r.currentVersion}).`,
+          },
+        };
+      }
+      if (r.status === "up_to_date") {
+        return {
+          ...state,
+          update: {
+            ...state.update,
+            checking: false,
+            available: null,
+            dismissed: false,
+            notesOpen: false,
+            error: false,
+            settingsStatus: action.manual
+              ? `You're up to date (v${r.currentVersion}).`
+              : state.update.settingsStatus,
+          },
+        };
+      }
+      return {
+        ...state,
+        update: {
+          ...state.update,
+          checking: false,
+          settingsStatus: action.manual
+            ? r.message ?? "Could not check for updates. Your installed CustomLock+ is unchanged."
+            : state.update.settingsStatus,
+        },
+      };
+    }
+    case "UPDATE_LATER":
+      return {
+        ...state,
+        update: { ...state.update, dismissed: true, notesOpen: false },
+      };
+    case "UPDATE_REOPEN":
+      return {
+        ...state,
+        update: { ...state.update, dismissed: false },
+      };
+    case "UPDATE_TOGGLE_NOTES":
+      return {
+        ...state,
+        update: { ...state.update, notesOpen: !state.update.notesOpen },
+      };
+    case "UPDATE_INSTALL_START":
+      return {
+        ...state,
+        update: {
+          ...state.update,
+          installing: true,
+          error: false,
+          detail: "Starting verified download...",
+          settingsStatus: "Downloading and verifying update...",
+        },
+      };
+    case "UPDATE_PROGRESS":
+      return {
+        ...state,
+        update: {
+          ...state.update,
+          installing: true,
+          error: false,
+          detail: action.progress.message,
+          settingsStatus: action.progress.message,
+        },
+      };
+    case "UPDATE_INSTALL_BLOCKED":
+      return {
+        ...state,
+        update: {
+          ...state.update,
+          installing: false,
+          error: Boolean(action.isError),
+          detail: action.message,
+          settingsStatus: action.message,
+        },
+      };
+    case "SET_AUTO_CHECK_UPDATES":
+      return {
+        ...state,
+        update: { ...state.update, autoCheck: action.enabled },
+        bootstrap: state.bootstrap
+          ? { ...state.bootstrap, autoCheckUpdates: action.enabled }
+          : null,
+      };
     case "SET_BUSY":
       return {
         ...state,

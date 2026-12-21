@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Clipboard, Copy, Download, FolderOpen, RotateCcw, Sparkles, Upload, X } from "lucide-react";
+import { Clipboard, Copy, Download, FolderOpen, RefreshCw, RotateCcw, Sparkles, Upload, X } from "lucide-react";
 import {
   APP_VERSION,
   ConflictEntry,
@@ -281,9 +281,14 @@ interface SettingsModalProps {
   addonsMounted: boolean;
   managedVpkName: string | null;
   config: ModConfig;
+  autoCheckUpdates: boolean;
+  updateChecking: boolean;
+  updateStatus: string;
   onClose: () => void;
   onPickFolder: () => void;
   onImportProfile: (cfg: ModConfig, toast?: string) => void;
+  onToggleAutoCheckUpdates: (enabled: boolean) => void;
+  onCheckUpdatesNow: () => void;
   onCopyDebugInfo: () => void;
   onToast: (message: string) => void;
 }
@@ -293,9 +298,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   addonsMounted,
   managedVpkName,
   config,
+  autoCheckUpdates,
+  updateChecking,
+  updateStatus,
   onClose,
   onPickFolder,
   onImportProfile,
+  onToggleAutoCheckUpdates,
+  onCheckUpdatesNow,
   onCopyDebugInfo,
   onToast,
 }) => {
@@ -486,6 +496,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {codeError}
               </div>
             )}
+          </div>
+
+          <div className="settings-block">
+            <div className="settings-row">
+              <div>
+                <div className="control-label">Automatically check for updates</div>
+                <div className="control-hint">
+                  Checks GitHub for new releases on launch. Nothing downloads or installs until you choose Update now.
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoCheckUpdates}
+                aria-label="Automatically check for updates"
+                className="switch"
+                onClick={() => onToggleAutoCheckUpdates(!autoCheckUpdates)}
+              />
+            </div>
+            <div className="settings-row" style={{ paddingTop: 4 }}>
+              <span className="control-hint">{updateStatus}</span>
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={updateChecking}
+                onClick={onCheckUpdatesNow}
+              >
+                <RefreshCw size={13} aria-hidden="true" />
+                <span>{updateChecking ? "Checking..." : "Check for updates"}</span>
+              </button>
+            </div>
           </div>
 
           <div className="list-row">

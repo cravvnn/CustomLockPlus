@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertTriangle, ArrowUpRight, FolderOpen, Play, Settings } from "lucide-react";
+import { AlertTriangle, Download, FolderOpen, Play, Settings } from "lucide-react";
 import { ConflictEntry } from "../state/types";
 
 interface TopBarProps {
@@ -7,10 +7,10 @@ interface TopBarProps {
   validInstall: boolean;
   deadlockRunning: boolean;
   conflicts: ConflictEntry[];
-  latestVersion: string | null;
+  updateReminderVersion: string | null;
   onPickFolder: () => void;
   onLaunchDeadlock: () => void;
-  onOpenReleases: () => void;
+  onReopenUpdateNotice: () => void;
   onOpenConflicts: () => void;
   onOpenSettings: () => void;
 }
@@ -20,10 +20,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   validInstall,
   deadlockRunning,
   conflicts,
-  latestVersion,
+  updateReminderVersion,
   onPickFolder,
   onLaunchDeadlock,
-  onOpenReleases,
+  onReopenUpdateNotice,
   onOpenConflicts,
   onOpenSettings,
 }) => {
@@ -65,20 +65,21 @@ export const TopBar: React.FC<TopBarProps> = ({
         <span className="brand-name">
           CustomLock<span className="brand-plus">+</span>
         </span>
-        {latestVersion && (
-          <button
-            type="button"
-            className="update-pill"
-            onClick={onOpenReleases}
-            title={`Download CustomLock+ ${latestVersion} from GitHub Releases`}
-          >
-            <span>{latestVersion} available</span>
-            <ArrowUpRight size={12} strokeWidth={2.2} aria-hidden="true" />
-          </button>
-        )}
       </div>
 
       <div className="topbar-meta">
+        {updateReminderVersion && (
+          <button
+            type="button"
+            className="update-reminder-btn"
+            onClick={onReopenUpdateNotice}
+            title={`Reopen CustomLock+ ${updateReminderVersion} update banner`}
+          >
+            <Download size={13} strokeWidth={2} aria-hidden="true" />
+            <span>Update available · {updateReminderVersion}</span>
+          </button>
+        )}
+
         {deadlockRunning ? (
           <span
             className="game-running-pill"

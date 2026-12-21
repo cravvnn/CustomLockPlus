@@ -34,7 +34,11 @@ use crate::manager::process::{
     staged_vpk_path, wait_for_pid_exit, write_staged_meta, StagedOperation,
 };
 use crate::manager::steam::{
-    addons_dir, detect_deadlock_dir, game_vpk_path, is_valid_deadlock_dir, save_deadlock_dir,
+    addons_dir, detect_deadlock_dir, game_vpk_path, is_valid_deadlock_dir, load_auto_check_updates,
+    save_auto_check_updates, save_deadlock_dir,
+};
+use crate::manager::updater::{
+    self, AvailableUpdate, InstallKind, UpdateCheckResult,
 };
 use crate::mods::builder::{build_all_mods, build_single_mod, plan_mod_paths, ModFileSummary};
 use crate::mods::config::ModConfig;
@@ -105,6 +109,8 @@ pub struct AppBootstrap {
     pub golden_statues_presets: Vec<SoundPresetInfo>,
     pub deadlock_running: bool,
     pub staged_operation: Option<StagedOperation>,
+    pub auto_check_updates: bool,
+    pub install_kind: InstallKind,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -235,6 +241,8 @@ fn bootstrap_state_inner(
         golden_statues_presets: category_presets("golden_statues"),
         deadlock_running,
         staged_operation,
+        auto_check_updates: load_auto_check_updates(),
+        install_kind: updater::detect_install_kind(),
     })
 }
 
@@ -316,8 +324,46 @@ fn launch_deadlock() -> Result<(), String> {
 }
 
 #[tauri::command]
-fn open_releases_page() -> Result<(), String> {
-    open_releases_page_browser()
+fn open_releases_page(url: Option<String>) -> Result<(), String> {
+    let target = url
+        .filter(|u| updater::is_allowed_release_url(u))
+        .unwrap_or_else(|| "https://github.com/cravvnn/CustomLockPlus/releases".to_string());
+    open_releases_page_browser(&target)
+}
+
+#[tauri::command]
+async fn check_for_updates() -> UpdateCheckResult {
+    tauri::async_runtime::spawn_blocking(updater::check_for_updates)
+        .await
+        .unwrap_or_else(|e| UpdateCheckResult {
+            status: "error".into(),
+            current_version: env!("CARGO_PKG_VERSION").to_string(),
+            install_kind: updater::detect_install_kind(),
+            update: None,
+            message: Some(format!("Update check failed: {e}")),
+        })
+}
+
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle, update: AvailableUpdate) -> Result<(), String> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        updater::download_and_launch_update(&update, |progress| {
+            let _ = handle.emit("update-progress", progress);
+        })
+    })
+    .await
+    .map_err(|e| format!("Update worker panicked: {e}"))??;
+
+    // Exit cleanly so the detached installer/swapper can replace the binary and relaunch us
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_auto_check_updates(enabled: bool) -> bool {
+    save_auto_check_updates(enabled);
+    enabled
 }
 
 /// One-click post-patch repair: re-inserts `Game citadel/addons` above `Game citadel` in
@@ -760,6 +806,7 @@ fn get_sound_waveform(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    updater::cleanup_completed_update_artifacts();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -769,6 +816,9 @@ pub fn run() {
             cancel_staged_apply,
             launch_deadlock,
             open_releases_page,
+            check_for_updates,
+            install_update,
+            set_auto_check_updates,
             remount_addons,
             get_debug_info,
             review_changes,

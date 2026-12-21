@@ -164,6 +164,41 @@ export interface SoundWaveform {
   durationMs: number;
 }
 
+export type InstallKind = "nsisInstaller" | "portable";
+
+export interface ReleaseHighlight {
+  title: string;
+  before: string | null;
+  after: string | null;
+}
+
+export interface AvailableUpdate {
+  version: string;
+  tagName: string;
+  notesUrl: string;
+  assetName: string | null;
+  downloadUrl: string | null;
+  expectedSha256: string | null;
+  sizeBytes: number;
+  installKind: InstallKind;
+  canInstall: boolean;
+  highlights: ReleaseHighlight[];
+}
+
+export interface UpdateCheckResult {
+  status: "available" | "up_to_date" | "error";
+  currentVersion: string;
+  installKind: InstallKind;
+  update: AvailableUpdate | null;
+  message: string | null;
+}
+
+export interface UpdateProgress {
+  phase: "downloading" | "verifying" | "installing" | string;
+  percent: number;
+  message: string;
+}
+
 export interface AppBootstrap {
   deadlockDir: string | null;
   validInstall: boolean;
@@ -181,6 +216,8 @@ export interface AppBootstrap {
   goldenStatuesPresets: SoundPresetInfo[];
   deadlockRunning: boolean;
   stagedOperation: StagedOperation | null;
+  autoCheckUpdates: boolean;
+  installKind: InstallKind;
 }
 
 export interface ModFileSummary {
@@ -414,21 +451,4 @@ export function decodeShareCode(input: string): ModConfig | null {
   } catch {
     return null;
   }
-}
-
-export function isNewerVersion(latestTag: string, current: string): boolean {
-  const parse = (v: string) =>
-    v
-      .trim()
-      .replace(/^v/i, "")
-      .split(".")
-      .map((n) => parseInt(n, 10) || 0);
-  const a = parse(latestTag);
-  const b = parse(current);
-  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-    const av = a[i] ?? 0;
-    const bv = b[i] ?? 0;
-    if (av !== bv) return av > bv;
-  }
-  return false;
 }
